@@ -3,6 +3,13 @@
 
 import {
   faArrowRight,
+  faShirt,
+  faMugHot,
+  faBagShopping,
+  faNoteSticky,
+  faMagnifyingGlass,
+  faTag,
+  faTruck,
   faBroom,
   faDatabase,
   faDownload,
@@ -60,6 +67,13 @@ import {
 export const ICONS = {
   // Interface
   "arrow-right": faArrowRight,
+  shirt: faShirt,
+  "mug-hot": faMugHot,
+  "bag-shopping": faBagShopping,
+  "note-sticky": faNoteSticky,
+  "magnifying-glass": faMagnifyingGlass,
+  tag: faTag,
+  truck: faTruck,
   broom: faBroom,
   database: faDatabase,
   download: faDownload,

@@ -9,6 +9,7 @@ import { Button, Card, PageHeader, dateCourte } from "@/components/ui";
 import { COLLECTIONS, collectionName } from "@/lib/data";
 import { describeHit, findConceptDuplicate } from "@/lib/dedup";
 import type { IconName } from "@/lib/icons";
+import { RECRAFT_MODEL_INFO, drawingUnits } from "@/lib/recraft";
 import { parseIdea, useStore } from "@/lib/store";
 import {
   COMBO_PLACEMENTS,
@@ -59,7 +60,10 @@ export default function AtelierPage() {
   const [textStyleId, setTextStyleId] = useState(textStyles[0]?.id ?? "");
   const [illustrationStyleId, setIllustrationStyleId] = useState(illustrationStyles[0]?.id ?? "");
   const [typoStyleId, setTypoStyleId] = useState(typoStyles[0]?.id ?? "");
-  const [format, setFormat] = useState<ImageFormat>(defaults.format);
+  // Le format suit le style d'illustration (SVG par défaut), modifiable pour un lot.
+  const [format, setFormat] = useState<ImageFormat>(
+    (illustrationStyles.find((s) => s.id === illustrationStyleId) ?? illustrationStyles[0])?.format ?? "vector",
+  );
   const [removeBackground, setRemoveBackground] = useState(defaults.removeBackground);
   const [lastBatchId, setLastBatchId] = useState<string | null>(null);
   const [forced, setForced] = useState<string[]>([]);
@@ -75,7 +79,8 @@ export default function AtelierPage() {
   const textAiReady = !settings.demoMode || accounts.find((a) => a.id === "ia_texte")?.status === "connecte";
   // Mode réel : les dessins sont demandés à Recraft et facturés (1 000 unités = 1 $).
   const live = !settings.demoMode && drawing;
-  const unitCost = format === "vector" ? 80 : 35 + (removeBackground ? 10 : 0);
+  const unitCost = drawingUnits(format, removeBackground);
+  const model = RECRAFT_MODEL_INFO[format];
   const cost = live ? count * unitCost : 0;
   const balance = recraft?.balance ?? 0;
   const recraftReady = recraft?.status === "connecte" && (settings.demoMode || !!recraft.live);
@@ -268,7 +273,15 @@ export default function AtelierPage() {
               <label className="mb-1 block text-xs font-semibold text-encre-douce" htmlFor="illus-style">
                 Style d&apos;illustration
               </label>
-              <select id="illus-style" value={illusStyle.id} onChange={(e) => setIllustrationStyleId(e.target.value)} className={`${selectCls} mb-1.5`}>
+              <select
+                id="illus-style"
+                value={illusStyle.id}
+                onChange={(e) => {
+                  setIllustrationStyleId(e.target.value);
+                  setFormat(illustrationStyles.find((s) => s.id === e.target.value)?.format ?? "vector");
+                }}
+                className={`${selectCls} mb-1.5`}
+              >
                 {illustrationStyles.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -292,10 +305,21 @@ export default function AtelierPage() {
                   </button>
                 ))}
               </div>
+              <p className="mb-3 text-xs text-encre-douce">
+                <strong className="text-charbon">Modèle :</strong> {model.label} (<code>{model.id}</code>) · {model.output} ·{" "}
+                {unitCost} unités par dessin
+                {format !== (illusStyle.format ?? "vector") && (
+                  <span className="font-semibold text-charbon"> · différent du format du style</span>
+                )}
+              </p>
+              {format === "vector" ? (
+                <p className="text-xs text-encre-douce">Le SVG sort déjà sans fond : pas de détourage nécessaire.</p>
+              ) : (
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={removeBackground} onChange={(e) => setRemoveBackground(e.target.checked)} className="size-4 accent-charbon" />
-                Détourage automatique (fond transparent)
+                Détourage automatique (fond transparent, +10 unités)
               </label>
+              )}
               {live && (
                 <div className={`mt-3 rounded-lg border-2 px-3 py-2 text-xs ${liveIssue ? "border-corail bg-[#fdeee9]" : "border-sauge bg-sauge/15"}`}>
                   <p className="flex items-center gap-1.5 font-semibold">
@@ -303,7 +327,7 @@ export default function AtelierPage() {
                     {(cost / 1000).toLocaleString("fr-FR", { style: "currency", currency: "USD" })})
                   </p>
                   <p className="mt-0.5 text-encre-douce">
-                    {unitCost} unités par dessin · solde {balance.toLocaleString("fr-FR")} unités
+                    {model.label} · {unitCost} unités par dessin · solde {balance.toLocaleString("fr-FR")} unités
                     {cap > 0 ? ` · plafond ${cap.toLocaleString("fr-FR")} par lot` : ""}
                   </p>
                 </div>

@@ -417,13 +417,7 @@ export default function ParametresPage() {
                 aria-label="Nombre de designs par lot"
               />
             </Row>
-            <Row label="Format des dessins" hint="Vectoriel (SVG) : net à toute taille, 80 unités. PNG : 35 unités, à agrandir.">
-              <select value={settings.defaults.format} onChange={(e) => setDefaults({ format: e.target.value as ImageFormat })} className={selectCls}>
-                <option value="vector">Vectoriel (SVG)</option>
-                <option value="raster">PNG</option>
-              </select>
-            </Row>
-            <Row label="Détourage automatique (PNG)">
+            <Row label="Détourage automatique (PNG)" hint="Le format (SVG ou PNG) se règle dans chaque style d'illustration ; le SVG est privilégié.">
               <Switch label="Détourage" checked={settings.defaults.removeBackground} onChange={(v) => setDefaults({ removeBackground: v })} />
             </Row>
           </Section>

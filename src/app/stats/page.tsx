@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { BarList, ColumnChart, type BarDatum } from "@/components/Charts";
 import { Icon } from "@/components/Icon";
 import { Button, Card, PageHeader, Tabs, euros } from "@/components/ui";
-import { PRODUCTS } from "@/lib/data";
 import { dayKey, daysAgo } from "@/lib/seed";
 import { useStore } from "@/lib/store";
 import { designTitle } from "@/lib/styles";
@@ -22,7 +21,7 @@ function delta(cur: number, prev: number): string | null {
 }
 
 export default function StatsPage() {
-  const { orders, clicks, designs, settings } = useStore();
+  const { orders, clicks, designs, settings, products } = useStore();
   const [period, setPeriod] = useState<Period>("30");
   const [asTable, setAsTable] = useState(false);
   const days = Number(period);
@@ -51,7 +50,9 @@ export default function StatsPage() {
       };
     });
 
-    const byProduct = (Object.keys(PRODUCTS) as ProductType[])
+    // Supports activés, plus ceux qui apparaissent dans les commandes (même désactivés depuis).
+    const productNames: ProductType[] = [...new Set([...products.filter((p) => p.enabled).map((p) => p.name), ...cur.map((o) => o.product)])];
+    const byProduct = productNames
       .map((p) => {
         const os = cur.filter((o) => o.product === p);
         return { label: p, value: sum(os.map((o) => o.price)), detail: `${os.length} vte${os.length > 1 ? "s" : ""}` };
@@ -88,7 +89,7 @@ export default function StatsPage() {
       conversion: totalClicks ? (cur.length / totalClicks) * 100 : 0,
       perDesign,
     };
-  }, [orders, clicks, designs, days]);
+  }, [orders, clicks, designs, days, products]);
 
   const kpis = [
     { label: "Chiffre d'affaires", value: euros(s.revenue), delta: s.dRevenue },

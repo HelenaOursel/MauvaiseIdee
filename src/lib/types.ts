@@ -21,7 +21,7 @@ export type CheckId =
 
 export type ChannelId = "printify" | "etsy" | "pinterest" | "instagram" | "tiktok";
 export type PublicationStatus = "non_prevu" | "a_faire" | "en_cours" | "publie" | "erreur";
-export type ProductType = "T-shirt" | "Mug" | "Affiche";
+export type ProductType = string; // nom du support (« T-shirt », « Mug »…)
 export type ImageFormat = "vector" | "raster";
 
 export interface Collection {
@@ -168,6 +168,8 @@ export interface IllustrationStyle {
   prompt: string;
   palette: string[];
   stroke: "fin" | "moyen" | "epais";
+  /** Format préféré : SVG par défaut ; PNG pour les rendus artistiques (grain, aquarelle, dégradés). */
+  format?: ImageFormat;
 }
 
 export type TypoFont = "anton" | "shrikhand" | "caveat" | "fraunces" | "bricolage";
@@ -215,6 +217,26 @@ export interface Settings {
   recraftMaxUnitsPerBatch: number; // plafond de dépense par lot (1 000 unités = 1 $), 0 = sans plafond
 }
 
+/** Support d'impression (objet imprimé) et sa configuration Printify. */
+export interface ProductConfig {
+  id: string;
+  name: string; // « T-shirt »
+  icon: IconName;
+  enabled: boolean;
+  blueprintId?: number; // support du catalogue Printify
+  blueprintTitle?: string;
+  providerId?: number; // fournisseur d'impression
+  providerTitle?: string;
+  providerCountry?: string;
+  colors: string[]; // couleurs proposées à la vente
+  sizes: string[]; // tailles ou formats proposés
+  variantIds: number[]; // variantes Printify correspondantes
+  printArea?: { width: number; height: number }; // zone d'impression avant, en px
+  price: number; // prix de vente TTC (€)
+  cost: number; // coût de production estimé (€), visible dans Printify à la création du produit
+  kinds: DesignKind[]; // types de design imprimables sur ce support
+}
+
 /** Données propres à un mode : la démo et le mode réel ont chacun les leurs. */
 export interface DataSet {
   designs: Design[];
@@ -226,6 +248,9 @@ export interface DataSet {
 
 export interface State {
   settings: Settings;
+  products: ProductConfig[];
+  /** Supports envoyés sur chaque canal (ids de ProductConfig). */
+  channelProducts: Partial<Record<ChannelId, string[]>>;
   /** Mode auquel appartiennent les données ci-dessous. */
   dataMode?: "demo" | "real";
   /** Données de l'autre mode, mises de côté jusqu'au prochain changement de mode. */

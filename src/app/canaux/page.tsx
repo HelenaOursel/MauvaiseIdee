@@ -1,20 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { Button, Card, PageHeader, Tabs, dateCourte } from "@/components/ui";
+import { Button, Card, PageHeader, Tabs, dateCourte, euros } from "@/components/ui";
 import type { IconName } from "@/lib/icons";
-import { CHANNELS } from "@/lib/data";
+import { ProductEditor } from "@/components/ProductEditor";
+import { CHANNELS, etsyFees } from "@/lib/data";
+import { PRODUCT_CHANNELS, productMissing, productsFor } from "@/lib/products";
 import { useStore } from "@/lib/store";
 import { designTitle } from "@/lib/styles";
-import type { Account, ChannelId, ChannelInfo, Design, Publication } from "@/lib/types";
+import type { Account, ChannelId, ChannelInfo, Design, ProductConfig, Publication } from "@/lib/types";
 
 type Filter = "tous" | "a_traiter" | "erreurs";
+type View = "diffusion" | "supports";
 
 export default function CanauxPage() {
-  const { designs, publications, accounts, publishAll } = useStore();
+  const { designs, publications, accounts, products, channelProducts, publishAll } = useStore();
   const [filter, setFilter] = useState<Filter>("tous");
+  const [view, setView] = useState<View>("diffusion");
+  // Lien direct vers l'onglet : /canaux#supports (lu après montage pour éviter un écart d'hydratation).
+  useEffect(() => {
+    if (window.location.hash === "#supports") setView("supports");
+  }, []);
 
   const validated = designs.filter((d) => d.status === "valide");
   const pubOf = (designId: string, channel: ChannelId) =>
@@ -38,7 +46,24 @@ export default function CanauxPage() {
 
   return (
     <>
-      <PageHeader title="Canaux" subtitle="Où en est chaque design validé, canal par canal." />
+      <PageHeader title="Canaux" subtitle="Où en est chaque design validé, et sur quels objets il est imprimé.">
+        <Tabs
+          value={view}
+          onChange={(v) => {
+            setView(v);
+            history.replaceState(null, "", v === "supports" ? "#supports" : location.pathname);
+          }}
+          items={[
+            { value: "diffusion", label: "Diffusion" },
+            { value: "supports", label: "Supports", count: products.filter((p) => p.enabled).length },
+          ]}
+        />
+      </PageHeader>
+
+      {view === "supports" ? (
+        <SupportsView />
+      ) : (
+      <>
 
       <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         {CHANNELS.map((c) => (
@@ -46,6 +71,8 @@ export default function CanauxPage() {
             key={c.id}
             channel={c}
             account={accounts.find((a) => a.id === c.id)}
+            supports={c.id === "tiktok" ? null : productsFor(c.id, products, channelProducts)}
+            onSupports={() => setView("supports")}
             pubs={publications.filter((p) => p.channel === c.id && validated.some((d) => d.id === p.designId))}
             ready={readyCount(c.id)}
             onPublishAll={() => publishAll(c.id)}
@@ -103,6 +130,160 @@ export default function CanauxPage() {
           </div>
         )}
       </Card>
+      </>
+      )}
+    </>
+  );
+}
+
+/** Supports d'impression et choix des supports par canal. */
+function SupportsView() {
+  const { products, channelProducts, saveProduct, deleteProduct, toggleChannelProduct, restoreDefaultProducts } = useStore();
+  const [editing, setEditing] = useState<{ product: ProductConfig; isNew: boolean } | null>(null);
+
+  function addProduct() {
+    setEditing({
+      isNew: true,
+      product: {
+        id: `support-${Date.now().toString(36)}`,
+        name: "",
+        icon: "tag",
+        enabled: true,
+        colors: [],
+        sizes: [],
+        variantIds: [],
+        price: 19.9,
+        cost: 9,
+        kinds: ["combo", "illustration", "typo"],
+      },
+    });
+  }
+
+  return (
+    <>
+      <div className="mb-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <p className="rounded-2xl border-2 border-dashed border-charbon/30 px-5 py-4 text-sm leading-relaxed text-encre-douce">
+          <strong className="text-charbon">Comment ça marche.</strong> Chaque design validé est imprimé sur les supports cochés pour{" "}
+          <strong className="text-charbon">Printify</strong>, qui les fabrique. Les autres canaux ne reçoivent que des supports fabriqués :
+          Etsy les met en vente, Pinterest et Instagram en font la promotion. Un support n&apos;accepte que les types de design choisis
+          dans sa configuration (par exemple, pas de slogan seul sur une affiche).
+        </p>
+        <div className="flex flex-col gap-2">
+          <Button variant="primary" onClick={addProduct}>
+            <Icon name="plus" /> Ajouter un support
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => confirm("Remettre les supports d'origine ? Tes réglages de supports seront perdus.") && restoreDefaultProducts()}
+          >
+            <Icon name="rotate-right" /> Supports d&apos;origine
+          </Button>
+        </div>
+      </div>
+
+      <Card className="overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[60rem] text-sm">
+            <thead>
+              <tr className="border-b-2 border-charbon bg-creme text-left text-xs uppercase tracking-wide text-encre-douce">
+                <th className="px-5 py-2.5 font-semibold">Support</th>
+                <th className="px-3 py-2.5 font-semibold">Configuration Printify</th>
+                <th className="px-3 py-2.5 text-right font-semibold">Prix · marge</th>
+                {PRODUCT_CHANNELS.map((c) => (
+                  <th key={c} className="px-3 py-2.5 text-center font-semibold">
+                    {CHANNELS.find((x) => x.id === c)?.name}
+                  </th>
+                ))}
+                <th className="px-3 py-2.5" />
+              </tr>
+            </thead>
+            <tbody>
+              {products.map((p) => {
+                const missing = productMissing(p);
+                const margin = p.price - p.cost - etsyFees(p.price);
+                const made = (channelProducts.printify ?? []).includes(p.id);
+                return (
+                  <tr key={p.id} className={`border-b border-charbon/10 last:border-0 ${p.enabled ? "" : "opacity-50"}`}>
+                    <td className="px-5 py-3">
+                      <div className="flex items-center gap-3">
+                        <span className="grid size-10 shrink-0 place-items-center rounded-lg border-2 border-charbon bg-white text-lg">
+                          <Icon name={p.icon} />
+                        </span>
+                        <div>
+                          <p className="font-semibold">{p.name}</p>
+                          <p className="text-xs text-encre-douce">{p.enabled ? "Activé" : "Désactivé"}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="max-w-80 px-3 py-3">
+                      <p className="truncate" title={p.blueprintTitle}>
+                        {p.blueprintTitle ?? <span className="text-encre-douce">Aucun support choisi</span>}
+                      </p>
+                      <p className="text-xs text-encre-douce">
+                        {p.providerTitle ? `${p.providerTitle}${p.providerCountry ? ` (${p.providerCountry})` : ""}` : "Fournisseur à choisir"}
+                        {p.variantIds.length > 0 && ` · ${p.variantIds.length} variante${p.variantIds.length > 1 ? "s" : ""}`}
+                      </p>
+                      {missing.length > 0 && (
+                        <p className="mt-0.5 text-xs font-semibold text-corail">À compléter : {missing.join(", ")}</p>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums">
+                      <p className="font-semibold">{euros(p.price, 2)}</p>
+                      <p className={`text-xs ${margin < 0 ? "font-semibold text-corail" : "text-encre-douce"}`}>{euros(margin, 2)} net</p>
+                    </td>
+                    {PRODUCT_CHANNELS.map((c) => {
+                      const on = (channelProducts[c] ?? []).includes(p.id);
+                      const blocked = c !== "printify" && !made;
+                      const name = CHANNELS.find((x) => x.id === c)?.name;
+                      return (
+                        <td key={c} className="px-3 py-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={on && !blocked}
+                            disabled={blocked || !p.enabled}
+                            onChange={() => toggleChannelProduct(c, p.id)}
+                            title={blocked ? "Coche d'abord Printify : ce support doit être fabriqué" : `${p.name} sur ${name}`}
+                            aria-label={`${p.name} sur ${name}`}
+                            className="size-4 accent-charbon disabled:opacity-30"
+                          />
+                        </td>
+                      );
+                    })}
+                    <td className="px-3 py-3 text-right">
+                      <Button size="sm" onClick={() => setEditing({ product: p, isNew: false })}>
+                        Configurer
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {editing && (
+        <ProductEditor
+          key={editing.product.id}
+          initial={editing.product}
+          isNew={editing.isNew}
+          onClose={() => setEditing(null)}
+          onSave={(p) => {
+            saveProduct(p);
+            // Un nouveau support est fabriqué et mis en vente par défaut.
+            if (editing.isNew) {
+              toggleChannelProduct("printify", p.id);
+              toggleChannelProduct("etsy", p.id);
+            }
+            setEditing(null);
+          }}
+          onDelete={() => {
+            deleteProduct(editing.product.id);
+            setEditing(null);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -113,9 +294,13 @@ function ChannelCard({
   pubs,
   ready,
   onPublishAll,
+  supports,
+  onSupports,
 }: {
   channel: ChannelInfo;
   account?: Account;
+  supports: ProductConfig[] | null;
+  onSupports: () => void;
   pubs: Publication[];
   ready: number;
   onPublishAll: () => void;
@@ -139,6 +324,25 @@ function ChannelCard({
         </Link>
         <span className="text-encre-douce">· {c.note}</span>
       </p>
+      {supports && (
+        <button
+          type="button"
+          onClick={onSupports}
+          className="mb-3 flex flex-wrap items-center gap-1 rounded-lg text-left text-xs hover:bg-creme"
+          title="Choisir les supports de ce canal"
+        >
+          {supports.length ? (
+            supports.map((p) => (
+              <span key={p.id} className="inline-flex items-center gap-1 rounded-md bg-creme px-1.5 py-0.5 font-semibold">
+                <Icon name={p.icon} className="text-[10px]" />
+                {p.name}
+              </span>
+            ))
+          ) : (
+            <span className="font-semibold text-corail">Aucun support : à choisir</span>
+          )}
+        </button>
+      )}
       <dl className="mb-4 grid grid-cols-3 gap-2 text-center">
         <div>
           <dt className="text-[11px] text-encre-douce">Publiés</dt>

@@ -6,6 +6,7 @@ import { Icon } from "@/components/Icon";
 import { TypoPreview } from "@/components/TypoArt";
 import { Button, Card, PageHeader, Tabs } from "@/components/ui";
 import { BRAND, BRAND_COLORS } from "@/lib/data";
+import { RECRAFT_MODEL_INFO } from "@/lib/recraft";
 import { useStore } from "@/lib/store";
 import { COMBO_PLACEMENTS, FONTS, LAYOUTS, ORNAMENTS } from "@/lib/styles";
 import type { IllustrationStyle, TextStyle, TypoFont, TypoLayout, TypoOrnament, TypoStyle } from "@/lib/types";
@@ -37,7 +38,7 @@ const BLANK: { [K in Tab]: () => Draft } = {
   }),
   illustration: () => ({
     type: "illustration",
-    value: { id: "", name: "", description: "", recraftBase: "vector_illustration", prompt: "", palette: [BRAND.jaune], stroke: "epais" },
+    value: { id: "", name: "", description: "", recraftBase: "vector_illustration", prompt: "", palette: [BRAND.jaune], stroke: "epais", format: "vector" },
   }),
   typo: () => ({
     type: "typo",
@@ -177,7 +178,8 @@ export default function StylesPage() {
                 <h3 className="font-display text-lg font-bold">{t.name}</h3>
                 <p className="mb-3 text-sm text-encre-douce">{t.description}</p>
                 <p className="mb-1 text-xs font-semibold text-encre-douce">
-                  Recraft : {t.recraftBase === "custom" ? "style personnalisé" : t.recraftBase} · trait {t.stroke}
+                  Recraft : {t.recraftBase === "custom" ? "style personnalisé" : t.recraftBase} · trait {t.stroke} ·{" "}
+                  {(t.format ?? "vector") === "vector" ? "SVG" : "PNG"}
                 </p>
                 <p className="mb-4 line-clamp-3 rounded-lg bg-creme px-3 py-2 text-xs leading-relaxed">{t.prompt}</p>
                 <CardActions
@@ -363,6 +365,18 @@ function Editor({
                     <option value="moyen">Moyen</option>
                     <option value="epais">Épais</option>
                   </select>
+                </div>
+                <div className="col-span-2">
+                  <label className={labelCls} htmlFor="st-format">
+                    Format
+                  </label>
+                  <select id="st-format" value={draft.value.format ?? "vector"} onChange={(e) => set({ format: e.target.value })} className={inputCls}>
+                    <option value="vector">SVG vectoriel (recommandé) · {RECRAFT_MODEL_INFO.vector.label}, {RECRAFT_MODEL_INFO.vector.units} unités</option>
+                    <option value="raster">PNG, pour les rendus artistiques · {RECRAFT_MODEL_INFO.raster.label}, {RECRAFT_MODEL_INFO.raster.units} unités</option>
+                  </select>
+                  <p className="mt-1 text-xs text-encre-douce">
+                    Le SVG reste net à toute taille d&apos;impression. Le PNG convient au grain, à l&apos;aquarelle ou aux dégradés, mais sort en 1024 px.
+                  </p>
                 </div>
               </div>
               {draft.value.recraftBase === "custom" && (

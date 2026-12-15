@@ -30,6 +30,7 @@ import {
 } from "./styles";
 import type { StatusResponse } from "@/app/api/status/route";
 import { allChecks, buildAccounts, buildSeed } from "./seed";
+import { DEFAULT_CHANNEL_PRODUCTS, DEFAULT_PRODUCTS, productsFor } from "./products";
 import { DEFAULT_SETTINGS, MANUAL_CHECKS, autoValidationIssue, mergeSettings } from "./settings";
 import type {
   Account,
@@ -40,6 +41,7 @@ import type {
   DesignKind,
   IllustrationStyle,
   ImageFormat,
+  ProductConfig,
   Publication,
   ServiceId,
   Settings,
@@ -99,6 +101,10 @@ interface Actions {
   startFresh: () => void;
   restoreDefaultStyles: () => void;
   importState: (data: unknown) => string | null;
+  saveProduct: (p: ProductConfig) => void;
+  deleteProduct: (id: string) => void;
+  toggleChannelProduct: (channel: ChannelId, productId: string) => void;
+  restoreDefaultProducts: () => void;
 }
 
 const VALIDATION_CHANNELS: ChannelId[] = ["printify", "etsy", "pinterest", "instagram"];
@@ -127,6 +133,16 @@ function withValidation(s: State, id: string, auto = false): State {
   VALIDATION_CHANNELS.forEach((c) => set(c, "a_faire"));
   set("tiktok", "non_prevu");
   return { ...s, designs, publications };
+}
+
+/** Styles enregistrés avant l'ajout du format : format d'origine pour les styles connus, ajout de l'aquarelle. */
+function migrateIllustrationStyles(saved?: IllustrationStyle[]): IllustrationStyle[] {
+  if (!saved) return DEFAULT_ILLUSTRATION_STYLES;
+  if (saved.some((s) => s.format)) return saved;
+  const known = new Map(DEFAULT_ILLUSTRATION_STYLES.map((s) => [s.id, s]));
+  const updated = saved.map((s) => ({ ...s, format: known.get(s.id)?.format ?? ("vector" as const) }));
+  const missing = DEFAULT_ILLUSTRATION_STYLES.filter((d) => d.id === "aquarelle" && !saved.some((s) => s.id === d.id));
+  return [...updated, ...missing];
 }
 
 const EMPTY_DATA = (): DataSet => ({ designs: [], batches: [], publications: [], orders: [], clicks: [] });
@@ -323,9 +339,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const base: State = {
       ...seeded,
       settings: mergeSettings(seeded.settings),
+      products: seeded.products ?? DEFAULT_PRODUCTS,
+      channelProducts: seeded.channelProducts ?? DEFAULT_CHANNEL_PRODUCTS,
       accounts: seeded.accounts ?? buildAccounts(),
       textStyles: seeded.textStyles ?? DEFAULT_TEXT_STYLES,
-      illustrationStyles: seeded.illustrationStyles ?? DEFAULT_ILLUSTRATION_STYLES,
+      illustrationStyles: migrateIllustrationStyles(seeded.illustrationStyles),
       typoStyles: seeded.typoStyles ?? DEFAULT_TYPO_STYLES,
     };
     // Ce qui était en cours lors d'un rechargement est terminé immédiatement.
@@ -590,7 +608,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setPublication(designId, channel, { status: "en_cours", error: undefined, note: undefined, updatedAt: nowIso() });
       const account = state?.accounts.find((a) => a.id === channel);
       const demo = state?.settings.demoMode ?? true;
+      // Supports envoyés sur ce canal, compatibles avec le type du design.
+      const kind = state?.designs.find((d) => d.id === designId)?.kind;
+      const supports =
+        state && channel !== "tiktok"
+          ? productsFor(channel, state.products, state.channelProducts).filter((p) => !kind || p.kinds.includes(kind))
+          : [];
       later(rand(1200, 2200), () => {
+        if (channel !== "tiktok" && !supports.length) {
+          setPublication(designId, channel, {
+            status: "erreur",
+            error: "Aucun support choisi pour ce canal et ce type de design : voir Canaux → Supports",
+            updatedAt: nowIso(),
+          });
+          return;
+        }
         if (!demo) {
           setPublication(designId, channel, {
             status: "erreur",
@@ -626,7 +658,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             : {
                 status: "publie",
                 updatedAt: nowIso(),
-                note: channel === "tiktok" ? "Visibilité privée (app non auditée)" : undefined,
+                note: channel === "tiktok" ? "Visibilité privée (app non auditée)" : supports.map((p) => p.name).join(", "),
               },
         );
       });
@@ -885,6 +917,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setState((s) => (s ? { ...s, designs: [], batches: [], publications: [], orders: [], clicks: [] } : s));
       },
 
+      saveProduct: (p) => setState((s) => (s ? { ...s, products: upsert(s.products, p) } : s)),
+
+      deleteProduct: (id) =>
+        setState((s) => {
+          if (!s) return s;
+          const channelProducts = Object.fromEntries(
+            Object.entries(s.channelProducts).map(([c, ids]) => [c, (ids ?? []).filter((x) => x !== id)]),
+          );
+          return { ...s, products: s.products.filter((p) => p.id !== id), channelProducts };
+        }),
+
+      toggleChannelProduct: (channel, productId) =>
+        setState((s) => {
+          if (!s) return s;
+          const cur = s.channelProducts[channel] ?? [];
+          const on = cur.includes(productId);
+          const next = { ...s.channelProducts, [channel]: on ? cur.filter((x) => x !== productId) : [...cur, productId] };
+          // Retiré de Printify : il n'est plus fabriqué, donc plus vendu ni promu ailleurs.
+          if (channel === "printify" && on) {
+            for (const c of Object.keys(next) as ChannelId[]) next[c] = (next[c] ?? []).filter((x) => x !== productId);
+          }
+          return { ...s, channelProducts: next };
+        }),
+
+      restoreDefaultProducts: () =>
+        setState((s) => (s ? { ...s, products: DEFAULT_PRODUCTS, channelProducts: DEFAULT_CHANNEL_PRODUCTS } : s)),
+
       restoreDefaultStyles: () =>
         setState((s) =>
           s
@@ -903,7 +962,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const imported = d as State;
         const settings = mergeSettings(imported.settings);
         setDedupConfig(settings.dedup);
-        setState(alignData({ ...imported, settings }));
+        setState(
+          alignData({
+            ...imported,
+            settings,
+            products: imported.products ?? DEFAULT_PRODUCTS,
+            channelProducts: imported.channelProducts ?? DEFAULT_CHANNEL_PRODUCTS,
+          }),
+        );
         void refreshLiveStatus();
         return null;
       },

@@ -155,6 +155,7 @@ export const DEFAULT_ILLUSTRATION_STYLES: IllustrationStyle[] = [
       "personnage cartoon, contours noirs épais, couleurs plates limitées, expression exagérée, silhouette lisible, sans décor, fond transparent",
     palette: [BRAND.jaune, BRAND.corail, BRAND.sauge],
     stroke: "epais",
+    format: "vector",
   },
   {
     id: "retro-70",
@@ -164,6 +165,7 @@ export const DEFAULT_ILLUSTRATION_STYLES: IllustrationStyle[] = [
     prompt: "illustration rétro années 70, formes arrondies, couleurs chaudes passées, léger grain, sans décor",
     palette: [BRAND.corail, BRAND.jaune],
     stroke: "moyen",
+    format: "raster", // le grain et les couleurs passées se rendent mieux en PNG
   },
   {
     id: "ligne-mini",
@@ -173,6 +175,17 @@ export const DEFAULT_ILLUSTRATION_STYLES: IllustrationStyle[] = [
     prompt: "dessin au trait continu, une seule ligne, monochrome, beaucoup d'espace, sans remplissage",
     palette: [BRAND.creme],
     stroke: "fin",
+    format: "vector",
+  },
+  {
+    id: "aquarelle",
+    name: "Aquarelle douce",
+    description: "Lavis d'aquarelle, bords irréguliers, textures de papier. Rendu artistique en PNG.",
+    recraftBase: "digital_illustration",
+    prompt: "illustration à l'aquarelle, lavis transparents, bords irréguliers, texture de papier légère, couleurs douces, sans décor, fond blanc uni",
+    palette: [BRAND.sauge, BRAND.corail, BRAND.jaune],
+    stroke: "fin",
+    format: "raster",
   },
 ];
 
