@@ -12,9 +12,14 @@ import type { Design, IllustrationStyle, TypoStyle } from "./types";
 
 export const PRINT_SIZE = 4000;
 
+/** Format t-shirt des marketplaces (Spreadshirt, Redbubble, Amazon Merch) : 4500 × 5400 px. */
+export const MARKETPLACE_CANVAS = { width: 4500, height: 5400 };
+
 export interface PrintFile {
   base64: string;
   size: number;
+  width: number;
+  height: number;
   /** Avertissement si un dessin PNG a été agrandi (le SVG reste net à toute taille). */
   warning?: string;
 }
@@ -93,7 +98,10 @@ export async function buildPrintFile(
   typo: TypoStyle | undefined,
   illus: IllustrationStyle | undefined,
   size = PRINT_SIZE,
+  /** Toile rectangulaire : le visuel carré y est posé en haut, centré, avec une petite marge. */
+  canvasSize?: { width: number; height: number },
 ): Promise<PrintFile> {
+  if (canvasSize) size = Math.round(Math.min(canvasSize.width, canvasSize.height) * 0.94);
   const imageSrc = design.imageFile ? `/api/images/${design.imageFile}` : undefined;
   const html = renderToStaticMarkup(
     <Composition kind={design.kind} icon={design.icon} accent={design.accent} text={design.slogan} typo={typo} illus={illus} imageSrc={imageSrc} />,
@@ -126,17 +134,23 @@ export async function buildPrintFile(
     const img = await loadImage(url);
     // Laisse au navigateur le temps d'appliquer les polices intégrées.
     await new Promise((r) => setTimeout(r, 150));
+    const width = canvasSize?.width ?? size;
+    const height = canvasSize?.height ?? size;
     const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas indisponible");
-    ctx.drawImage(img, 0, 0, size, size);
+    const x = (width - size) / 2;
+    const y = height > width ? Math.round(height * 0.03) : (height - size) / 2;
+    ctx.drawImage(img, x, y, size, size);
     const base64 = canvas.toDataURL("image/png").split(",")[1];
     const raster = design.imageFile && !design.imageFile.endsWith(".svg");
     return {
       base64,
       size,
+      width,
+      height,
       warning: raster ? "Dessin PNG agrandi pour l'impression : il peut manquer de netteté (le SVG reste net)." : undefined,
     };
   } finally {
