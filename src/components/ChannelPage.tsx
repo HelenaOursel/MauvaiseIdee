@@ -405,7 +405,7 @@ function PrintifySection({ cfg, update }: { cfg: ChannelConfig; update: (p: Part
               </label>
             ))}
             {!account.shops.some((s) => s.sales_channel === "etsy") ? (
-              <p className="pt-1 text-xs text-encre-douce">Aucune boutique Etsy reliée : ajoute-la dans Printify (Mes boutiques → Ajouter une boutique → Etsy).</p>
+              <p className="pt-1 text-xs text-encre-douce">Aucune boutique Etsy reliée : ajoute-la sur printify.com (nom de ta boutique en haut à gauche → Manage my stores → Add a new store → Etsy).</p>
             ) : (
               account.shops.find((s) => s.id === account.selectedShopId)?.sales_channel !== "etsy" && (
                 <p className="pt-1 text-xs font-semibold text-corail">

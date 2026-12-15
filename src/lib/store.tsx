@@ -619,7 +619,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               note: !p.ok
                 ? `Clé refusée : ${p.error}`
                 : !etsy
-                  ? "Aucune boutique Etsy reliée à Printify. Pour vendre sur Etsy, ajoute-la dans Printify (Mes boutiques → Ajouter une boutique → Etsy)."
+                  ? "Aucune boutique Etsy reliée à Printify. Pour vendre sur Etsy, ajoute-la sur printify.com (nom de ta boutique en haut à gauche → Manage my stores → Add a new store → Etsy)."
                   : undefined,
             };
           }),
@@ -765,7 +765,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
 
     const NOT_ETSY = (title: string) =>
-      `La boutique Printify « ${title} » n'est pas reliée à Etsy : dans Printify, Mes boutiques → Ajouter une boutique → Etsy, puis choisis-la dans Comptes`;
+      `La boutique Printify « ${title} » n'est pas reliée à Etsy : sur printify.com, nom de ta boutique en haut à gauche → Manage my stores → Add a new store → Etsy, puis choisis-la dans Comptes`;
 
     /** Mode réel : fichier d'impression → un produit Printify par support → envoi à Etsy si prévu. */
     const createOnPrintify = async (designId: string) => {
