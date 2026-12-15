@@ -116,7 +116,21 @@ export default function ParametresPage() {
   function exportData() {
     const { settings: s, textStyles, illustrationStyles, typoStyles, accounts: acc } = store;
     // Les clés d'API ne sont jamais dans l'état du navigateur : seule une version masquée y figure.
-    const data = { settings: s, textStyles, illustrationStyles, typoStyles, accounts: acc, designs, batches, publications, orders, clicks: store.clicks };
+    const data = {
+      settings: s,
+      textStyles,
+      illustrationStyles,
+      typoStyles,
+      products: store.products,
+      channelProducts: store.channelProducts,
+      trends: store.trends,
+      accounts: acc,
+      designs,
+      batches,
+      publications,
+      orders,
+      clicks: store.clicks,
+    };
     const blob = new Blob([JSON.stringify({ app: "mauvaise-idee-studio", exportedAt: new Date().toISOString(), ...data }, null, 2)], {
       type: "application/json",
     });

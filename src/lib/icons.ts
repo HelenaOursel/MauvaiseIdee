@@ -3,6 +3,10 @@
 
 import {
   faArrowRight,
+  faArrowTrendUp,
+  faArrowTrendDown,
+  faFire,
+  faArrowUpRightFromSquare,
   faShirt,
   faMugHot,
   faBagShopping,
@@ -67,6 +71,10 @@ import {
 export const ICONS = {
   // Interface
   "arrow-right": faArrowRight,
+  "arrow-trend-up": faArrowTrendUp,
+  "arrow-trend-down": faArrowTrendDown,
+  fire: faFire,
+  external: faArrowUpRightFromSquare,
   shirt: faShirt,
   "mug-hot": faMugHot,
   "bag-shopping": faBagShopping,

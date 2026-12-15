@@ -1,7 +1,7 @@
 // État réel des comptes branchés côté serveur (Recraft, Printify). Lecture seule, sans coût.
 
 import { NextResponse } from "next/server";
-import { ApiError, mask, printifyShops, printifyTokenExpiry, recraftMe } from "@/lib/server/services";
+import { ApiError, mask, printifyShops, printifyTokenExpiry, recraftMe, serpAccount } from "@/lib/server/services";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +16,7 @@ export interface StatusResponse {
   checkedAt: string;
   recraft: ServiceStatus & { name?: string; credits?: number };
   printify: ServiceStatus & { shops?: { id: number; title: string; sales_channel: string }[]; expiresAt?: string };
+  serpapi: ServiceStatus & { plan?: string; left?: number; perMonth?: number };
 }
 
 const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
@@ -23,8 +24,9 @@ const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e
 export async function GET() {
   const recraftToken = process.env.RECRAFT_API_TOKEN;
   const printifyToken = process.env.PRINTIFY_API_TOKEN;
+  const serpToken = process.env.SERPAPI_API_KEY;
 
-  const [recraft, printify] = await Promise.all([
+  const [recraft, printify, serpapi] = await Promise.all([
     (async (): Promise<StatusResponse["recraft"]> => {
       if (!recraftToken) return { configured: false, ok: false };
       try {
@@ -43,7 +45,16 @@ export async function GET() {
         return { configured: true, ok: false, error: message(e), secretHint: mask(printifyToken) };
       }
     })(),
+    (async (): Promise<StatusResponse["serpapi"]> => {
+      if (!serpToken) return { configured: false, ok: false };
+      try {
+        const a = await serpAccount();
+        return { configured: true, ok: true, ...a, secretHint: mask(serpToken) };
+      } catch (e) {
+        return { configured: true, ok: false, error: message(e), secretHint: mask(serpToken) };
+      }
+    })(),
   ]);
 
-  return NextResponse.json({ checkedAt: new Date().toISOString(), recraft, printify } satisfies StatusResponse);
+  return NextResponse.json({ checkedAt: new Date().toISOString(), recraft, printify, serpapi } satisfies StatusResponse);
 }

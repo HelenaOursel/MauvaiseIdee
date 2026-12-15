@@ -265,3 +265,74 @@ export const providerVariants = (blueprintId: number, providerId: number) =>
       printArea: front ? { width: front.width, height: front.height } : undefined,
     };
   });
+
+// ---------------------------------------------------------------------------
+// Google Trends via SerpApi (https://serpapi.com/google-trends-api).
+// Seules les recherches réussies sont décomptées du quota mensuel.
+
+const SERPAPI = "https://serpapi.com";
+const serpKey = () => {
+  const k = process.env.SERPAPI_API_KEY;
+  if (!k) throw new ApiError("Clé SerpApi absente : ajoute SERPAPI_API_KEY dans .env.local", 503);
+  return k;
+};
+
+async function serp<T>(params: Record<string, string>): Promise<T> {
+  const url = new URL(`${SERPAPI}/search.json`);
+  for (const [k, v] of Object.entries({ ...params, api_key: serpKey() })) url.searchParams.set(k, v);
+  const res = await fetch(url, { cache: "no-store" });
+  const j = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok || j.error) throw new ApiError(`SerpApi : ${j.error ?? `erreur ${res.status}`}`, res.ok ? 502 : res.status);
+  return j;
+}
+
+export async function serpAccount(): Promise<{ plan?: string; left?: number; perMonth?: number; used?: number }> {
+  const url = new URL(`${SERPAPI}/account.json`);
+  url.searchParams.set("api_key", serpKey());
+  const res = await fetch(url, { cache: "no-store" });
+  const j = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    plan_name?: string;
+    plan_searches_left?: number;
+    searches_per_month?: number;
+    this_month_usage?: number;
+  };
+  if (!res.ok || j.error) throw new ApiError(`SerpApi : ${j.error ?? `erreur ${res.status}`}`, res.ok ? 502 : res.status);
+  return { plan: j.plan_name, left: j.plan_searches_left, perMonth: j.searches_per_month, used: j.this_month_usage };
+}
+
+const trendCommon = (geo: string, source: "web" | "shopping") => ({
+  engine: "google_trends",
+  geo,
+  hl: "fr",
+  tz: "-60",
+  date: "today 12-m",
+  ...(source === "shopping" ? { gprop: "froogle" } : {}),
+});
+
+/** Intérêt dans le temps pour 1 à 5 recherches (une requête). */
+export async function trendsTimeseries(queries: string[], geo: string, source: "web" | "shopping") {
+  const j = await serp<{
+    interest_over_time?: { timeline_data: { timestamp: string; values: { query: string; extracted_value: number }[] }[] };
+  }>({ ...trendCommon(geo, source), data_type: "TIMESERIES", q: queries.join(",") });
+  const timeline = j.interest_over_time?.timeline_data ?? [];
+  return queries.map((q, i) => ({
+    query: q,
+    points: timeline.map((row) => ({ t: Number(row.timestamp), v: row.values[i]?.extracted_value ?? 0 })),
+  }));
+}
+
+/** Recherches associées en forte hausse pour une recherche (une requête). */
+export async function trendsRising(query: string, geo: string, source: "web" | "shopping") {
+  const j = await serp<{ related_queries?: { rising?: { query: string; value: string; extracted_value: number }[] } }>({
+    ...trendCommon(geo, source),
+    data_type: "RELATED_QUERIES",
+    q: query,
+  });
+  return (j.related_queries?.rising ?? []).map((r) => {
+    const breakout = !/^[+\d]/.test(r.value); // « Breakout » / « Record » au lieu d'un pourcentage
+    return { query: r.query, breakout, growthLabel: breakout ? "Record" : r.value.startsWith("+") ? r.value : `+${r.extracted_value} %` };
+  });
+}
+
+export const TRENDS_FILE = path.join(process.cwd(), "data", "trends.json");

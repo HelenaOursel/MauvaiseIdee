@@ -140,6 +140,19 @@ export default function CanauxPage() {
 function SupportsView() {
   const { products, channelProducts, saveProduct, deleteProduct, toggleChannelProduct, restoreDefaultProducts } = useStore();
   const [editing, setEditing] = useState<{ product: ProductConfig; isNew: boolean } | null>(null);
+  const [search, setSearch] = useState("");
+  const [show, setShow] = useState<"tous" | "actifs" | "a_completer" | "inactifs">("tous");
+
+  // Recherche sur le nom, le support Printify, le fournisseur, le pays et les couleurs ; accents ignorés.
+  const fold = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const words = fold(search).split(/\s+/).filter(Boolean);
+  const shown = products.filter((p) => {
+    if (show === "actifs" && !p.enabled) return false;
+    if (show === "inactifs" && p.enabled) return false;
+    if (show === "a_completer" && !(p.enabled && productMissing(p).length)) return false;
+    const hay = fold([p.name, p.blueprintTitle, p.blueprintId, p.providerTitle, p.providerCountry, ...p.colors, ...p.sizes].filter(Boolean).join(" "));
+    return words.every((w) => hay.includes(w));
+  });
 
   function addProduct() {
     setEditing({
@@ -183,6 +196,29 @@ function SupportsView() {
       </div>
 
       <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 border-b-2 border-charbon px-5 py-4">
+          <div className="relative min-w-60 flex-1">
+            <Icon name="magnifying-glass" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-encre-douce" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Rechercher : nom, modèle (3001), fournisseur, pays, couleur…"
+              aria-label="Rechercher un support"
+              className="w-full rounded-lg border-2 border-charbon bg-white py-1.5 pl-8 pr-3 text-sm"
+            />
+          </div>
+          <Tabs
+            value={show}
+            onChange={setShow}
+            items={[
+              { value: "tous", label: "Tous", count: products.length },
+              { value: "actifs", label: "Activés", count: products.filter((p) => p.enabled).length },
+              { value: "a_completer", label: "À compléter", count: products.filter((p) => p.enabled && productMissing(p).length).length },
+              { value: "inactifs", label: "Désactivés", count: products.filter((p) => !p.enabled).length },
+            ]}
+          />
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[60rem] text-sm">
             <thead>
@@ -199,7 +235,19 @@ function SupportsView() {
               </tr>
             </thead>
             <tbody>
-              {products.map((p) => {
+              {shown.length === 0 && (
+                <tr>
+                  <td colSpan={PRODUCT_CHANNELS.length + 4} className="px-5 py-10 text-center text-encre-douce">
+                    Aucun support ne correspond.{" "}
+                    {search && (
+                      <button className="font-semibold underline" onClick={() => setSearch("")}>
+                        Effacer la recherche
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              )}
+              {shown.map((p) => {
                 const missing = productMissing(p);
                 const margin = p.price - p.cost - etsyFees(p.price);
                 const made = (channelProducts.printify ?? []).includes(p.id);

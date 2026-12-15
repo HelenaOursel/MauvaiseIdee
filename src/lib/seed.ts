@@ -4,6 +4,7 @@ import { DEFAULT_ILLUSTRATION_STYLES, DEFAULT_TEXT_STYLES, DEFAULT_TYPO_STYLES }
 import { randomHash } from "./dedup";
 import { DEFAULT_SETTINGS } from "./settings";
 import { DEFAULT_CHANNEL_PRODUCTS, DEFAULT_PRODUCTS } from "./products";
+import { DEFAULT_TRENDS } from "./trends";
 import type { Account, CheckId, DailyClicks, Design, Order, ProductType, Publication, State } from "./types";
 
 // Générateur pseudo-aléatoire déterministe : la démo est identique à chaque réinitialisation.
@@ -154,6 +155,15 @@ export function buildAccounts(): Account[] {
       status: "deconnecte",
       purpose: "Fichiers maîtres, variantes et exports d'impression",
       note: "À configurer avant de brancher les vraies générations.",
+    },
+    {
+      id: "tendances",
+      name: "Google Trends (SerpApi)",
+      category: "Création",
+      authType: "api_key",
+      status: "deconnecte",
+      purpose: "Veille quotidienne des tendances de recherche, toutes boutiques confondues",
+      note: "Crée un compte gratuit sur serpapi.com (250 recherches par mois), puis ajoute SERPAPI_API_KEY dans .env.local.",
     },
   ];
 }
@@ -325,6 +335,7 @@ export function buildSeed(): State {
   return {
     settings: DEFAULT_SETTINGS,
     products: DEFAULT_PRODUCTS,
+    trends: DEFAULT_TRENDS,
     channelProducts: DEFAULT_CHANNEL_PRODUCTS,
     textStyles: DEFAULT_TEXT_STYLES,
     illustrationStyles: DEFAULT_ILLUSTRATION_STYLES,

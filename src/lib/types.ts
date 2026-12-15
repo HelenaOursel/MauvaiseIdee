@@ -119,7 +119,8 @@ export type ServiceId =
   | "pinterest"
   | "instagram"
   | "tiktok"
-  | "stockage";
+  | "stockage"
+  | "tendances";
 
 export type AccountStatus = "connecte" | "expire" | "limite" | "deconnecte";
 
@@ -217,6 +218,47 @@ export interface Settings {
   recraftMaxUnitsPerBatch: number; // plafond de dépense par lot (1 000 unités = 1 $), 0 = sans plafond
 }
 
+/** Thème suivi dans la veille des tendances (une recherche Google). */
+export interface TrendTheme {
+  id: string;
+  label: string; // « Animaux »
+  query: string; // recherche Google suivie, en français : « t-shirt animaux »
+  group: "sujet" | "style" | "animal";
+  related: boolean; // chercher aussi les recherches associées en forte hausse (1 requête de plus)
+}
+
+export interface TrendSettings {
+  themes: TrendTheme[];
+  geo: string; // pays, code Google (FR)
+  source: "web" | "shopping"; // Recherche Google ou Google Shopping (toutes boutiques confondues)
+  autoDaily: boolean; // veille lancée automatiquement une fois par jour (mode réel)
+}
+
+export interface TrendSeries {
+  themeId: string;
+  query: string;
+  points: { t: number; v: number }[]; // intérêt relatif 0–100, une valeur par semaine
+  growth: number | null; // évolution des 4 dernières semaines face aux 8 précédentes (0,18 = +18 %)
+}
+
+export interface RisingQuery {
+  seed: string; // thème de départ
+  query: string;
+  growthLabel: string; // « +350 % » ou « Record »
+  breakout: boolean;
+}
+
+export interface TrendReport {
+  runAt: string;
+  geo: string;
+  source: TrendSettings["source"];
+  simulated?: boolean;
+  series: TrendSeries[];
+  rising: RisingQuery[];
+  requests: number; // requêtes SerpApi consommées
+  errors: string[];
+}
+
 /** Support d'impression (objet imprimé) et sa configuration Printify. */
 export interface ProductConfig {
   id: string;
@@ -249,6 +291,7 @@ export interface DataSet {
 export interface State {
   settings: Settings;
   products: ProductConfig[];
+  trends: TrendSettings;
   /** Supports envoyés sur chaque canal (ids de ProductConfig). */
   channelProducts: Partial<Record<ChannelId, string[]>>;
   /** Mode auquel appartiennent les données ci-dessous. */

@@ -20,6 +20,7 @@ export function Sidebar() {
     { href: "/atelier", label: "Atelier", icon: "pen-nib", badge: generating ? `${generating} en cours` : undefined },
     { href: "/validation", label: "Validation", icon: "circle-check", badge: toValidate ? String(toValidate) : undefined },
     { href: "/canaux", label: "Canaux", icon: "boxes-stacked", badge: errors ? `${errors} erreur${errors > 1 ? "s" : ""}` : undefined, alert: errors > 0 },
+    { href: "/tendances", label: "Tendances", icon: "arrow-trend-up" },
     { href: "/stats", label: "Statistiques", icon: "chart-line" },
     { href: "/styles", label: "Styles", icon: "palette" },
     { href: "/comptes", label: "Comptes", icon: "key", badge: accountIssues ? `${accountIssues} à revoir` : undefined, alert: accountIssues > 0 },

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DesignArt } from "@/components/DesignArt";
 import { Icon } from "@/components/Icon";
 import { TypoPreview } from "@/components/TypoArt";
@@ -67,6 +67,15 @@ export default function AtelierPage() {
   const [removeBackground, setRemoveBackground] = useState(defaults.removeBackground);
   const [lastBatchId, setLastBatchId] = useState<string | null>(null);
   const [forced, setForced] = useState<string[]>([]);
+
+  // Arrivée depuis Tendances (/atelier?idee=…) : l'idée est préremplie, sans les mots « t-shirt », « sweat »…
+  useEffect(() => {
+    const idee = new URLSearchParams(window.location.search).get("idee");
+    if (!idee) return;
+    const clean = idee.replace(/\b(t-?shirts?|tee-?shirts?|sweats?|hoodies?)\b/gi, "").replace(/\s+/g, " ").trim();
+    if (clean) setIdeasText(clean.charAt(0).toUpperCase() + clean.slice(1));
+    history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   const drawing = hasDrawing(kind);
   const slogan = hasSlogan(kind);

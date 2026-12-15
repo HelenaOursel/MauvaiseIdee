@@ -31,6 +31,7 @@ import {
 import type { StatusResponse } from "@/app/api/status/route";
 import { allChecks, buildAccounts, buildSeed } from "./seed";
 import { DEFAULT_CHANNEL_PRODUCTS, DEFAULT_PRODUCTS, productsFor } from "./products";
+import { DEFAULT_TRENDS, mockReport } from "./trends";
 import { DEFAULT_SETTINGS, MANUAL_CHECKS, autoValidationIssue, mergeSettings } from "./settings";
 import type {
   Account,
@@ -47,6 +48,8 @@ import type {
   Settings,
   State,
   TextStyle,
+  TrendReport,
+  TrendSettings,
   TypoStyle,
 } from "./types";
 
@@ -105,6 +108,16 @@ interface Actions {
   deleteProduct: (id: string) => void;
   toggleChannelProduct: (channel: ChannelId, productId: string) => void;
   restoreDefaultProducts: () => void;
+  updateTrends: (patch: Partial<TrendSettings>) => void;
+  /** Lance la veille Google Trends maintenant (mode réel ; consomme des recherches SerpApi). */
+  runTrends: () => Promise<void>;
+}
+
+/** Veille des tendances : dernier rapport (serveur en mode réel, simulé en démo), non enregistré dans le navigateur. */
+interface TrendsInfo {
+  trendReport: TrendReport | null;
+  trendsRunning: boolean;
+  trendsError: string | null;
 }
 
 const VALIDATION_CHANNELS: ChannelId[] = ["printify", "etsy", "pinterest", "instagram"];
@@ -191,6 +204,12 @@ function alignData(s: State): State {
  * En mode réel, les comptes encore simulés (Etsy, Pinterest…) apparaissent comme non branchés :
  * leurs boutiques, droits et tests fictifs n'ont rien à faire à côté des vraies données.
  */
+const SERVER_KEYS: Partial<Record<ServiceId, string>> = {
+  recraft: "RECRAFT_API_TOKEN",
+  printify: "PRINTIFY_API_TOKEN",
+  tendances: "SERPAPI_API_KEY",
+};
+
 function realView(a: Account): Account {
   if (a.live) return a;
   return {
@@ -203,7 +222,10 @@ function realView(a: Account): Account {
     expiresAt: undefined,
     lastCheck: undefined,
     usage: undefined,
-    note: "Pas encore branché en mode réel : ce compte n'existe que dans la démo pour l'instant.",
+    // Services gérés par le serveur : seule la clé manque. Les autres n'existent que dans la démo pour l'instant.
+    note: SERVER_KEYS[a.id]
+      ? `Clé absente : ajoute ${SERVER_KEYS[a.id]} dans .env.local, puis redémarre l'application.${a.id === "tendances" ? " Compte gratuit sur serpapi.com (250 recherches par mois)." : ""}`
+      : "Pas encore branché en mode réel : ce compte n'existe que dans la démo pour l'instant.",
   };
 }
 
@@ -229,7 +251,7 @@ function runAutoValidation(s: State, ids: string[]): { state: State; validated: 
   return { state: next, validated };
 }
 
-type Store = State & Actions;
+type Store = State & Actions & TrendsInfo;
 const Ctx = createContext<Store | null>(null);
 
 const nowIso = () => new Date().toISOString();
@@ -318,6 +340,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // Copie de l'état lisible depuis les minuteries (qui gardent sinon une valeur périmée).
   const stateRef = useRef<State | null>(null);
   const refreshRef = useRef<(() => Promise<void>) | null>(null);
+  const [serverTrends, setServerTrends] = useState<{ configured: boolean; report: TrendReport | null } | null>(null);
+  const [trendsRunning, setTrendsRunning] = useState(false);
+  const [trendsError, setTrendsError] = useState<string | null>(null);
+  const autoTrendsDone = useRef(false);
   const autoPublishRef = useRef<((ids: string[]) => void) | null>(null);
   // Statut de chaque design au rendu précédent : sert à repérer les générations qui viennent de se terminer.
   const prevStatus = useRef<Map<string, Design["status"]>>(new Map());
@@ -341,7 +367,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       settings: mergeSettings(seeded.settings),
       products: seeded.products ?? DEFAULT_PRODUCTS,
       channelProducts: seeded.channelProducts ?? DEFAULT_CHANNEL_PRODUCTS,
-      accounts: seeded.accounts ?? buildAccounts(),
+      // Comptes ajoutés depuis la sauvegarde (ex. Google Trends) : ajoutés à la suite.
+      accounts: seeded.accounts
+        ? [...seeded.accounts, ...buildAccounts().filter((a) => !seeded.accounts.some((x) => x.id === a.id))]
+        : buildAccounts(),
+      trends: { ...DEFAULT_TRENDS, ...seeded.trends },
       textStyles: seeded.textStyles ?? DEFAULT_TEXT_STYLES,
       illustrationStyles: migrateIllustrationStyles(seeded.illustrationStyles),
       typoStyles: seeded.typoStyles ?? DEFAULT_TYPO_STYLES,
@@ -537,6 +567,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             : undefined,
       });
     }
+    const g = st.serpapi;
+    if (g?.configured) {
+      const used = g.perMonth !== undefined && g.left !== undefined ? g.perMonth - g.left : undefined;
+      patchAccount("tendances", {
+        live: true,
+        status: g.ok ? "connecte" : "expire",
+        secretHint: g.secretHint,
+        accountLabel: g.plan ? `Offre : ${g.plan}` : undefined,
+        usage: g.perMonth && used !== undefined ? { label: "Recherches ce mois-ci", used, limit: g.perMonth } : undefined,
+        lastCheck: st.checkedAt,
+        lastCheckOk: g.ok,
+        note: g.ok ? undefined : `Clé refusée : ${g.error}`,
+      });
+    }
     const p = st.printify;
     if (p.configured) {
       const shops = p.shops ?? [];
@@ -576,11 +620,49 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     refreshRef.current = refreshLiveStatus;
   }, [refreshLiveStatus]);
 
-  // Au démarrage, une fois l'état chargé : lecture de l'état réel des comptes.
+  // Au démarrage, une fois l'état chargé : lecture de l'état réel des comptes et du dernier rapport de tendances.
   const loaded = state !== null;
   useEffect(() => {
-    if (loaded) void refreshLiveStatus();
+    if (!loaded) return;
+    void refreshLiveStatus();
+    fetch("/api/trends", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j && setServerTrends(j))
+      .catch(() => {});
   }, [loaded, refreshLiveStatus]);
+
+  /** Veille réelle : Google Trends via SerpApi, côté serveur. */
+  const runTrends = useCallback(async () => {
+    const trends = stateRef.current?.trends;
+    if (!trends || trendsRunning) return;
+    setTrendsRunning(true);
+    setTrendsError(null);
+    try {
+      const res = await fetch("/api/trends", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(trends) });
+      const j = (await res.json()) as { report?: TrendReport; error?: string };
+      if (j.report && (j.report.series.length || j.report.rising.length)) setServerTrends((cur) => ({ configured: cur?.configured ?? true, report: j.report! }));
+      if (!res.ok) setTrendsError(j.error ?? j.report?.errors[0] ?? `Erreur ${res.status}`);
+      else if (j.report?.errors.length) setTrendsError(j.report.errors.join(" · "));
+    } catch (e) {
+      setTrendsError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTrendsRunning(false);
+      void refreshLiveStatus(); // quota SerpApi à jour
+    }
+  }, [trendsRunning, refreshLiveStatus]);
+
+  // Veille automatique : une fois par jour, en mode réel, si la clé SerpApi est configurée.
+  const demoMode = state?.settings.demoMode ?? true;
+  const autoDaily = state?.trends.autoDaily ?? false;
+  useEffect(() => {
+    if (demoMode || !autoDaily || !serverTrends?.configured || autoTrendsDone.current) return;
+    const last = serverTrends.report?.runAt;
+    if (last && new Date(last).toDateString() === new Date().toDateString()) return;
+    autoTrendsDone.current = true;
+    void runTrends();
+  }, [demoMode, autoDaily, serverTrends, runTrends]);
+
+  const demoTrendReport = useMemo(() => (state ? mockReport(state.trends) : null), [state?.trends]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const actions = useMemo<Actions>(() => {
     /** Publie sur les canaux choisis dans Paramètres, juste après une validation automatique. */
@@ -941,6 +1023,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           return { ...s, channelProducts: next };
         }),
 
+      updateTrends: (patch) => setState((s) => (s ? { ...s, trends: { ...s.trends, ...patch } } : s)),
+
+      runTrends,
+
       restoreDefaultProducts: () =>
         setState((s) => (s ? { ...s, products: DEFAULT_PRODUCTS, channelProducts: DEFAULT_CHANNEL_PRODUCTS } : s)),
 
@@ -967,6 +1053,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ...imported,
             settings,
             products: imported.products ?? DEFAULT_PRODUCTS,
+            trends: { ...DEFAULT_TRENDS, ...imported.trends },
             channelProducts: imported.channelProducts ?? DEFAULT_CHANNEL_PRODUCTS,
           }),
         );
@@ -974,14 +1061,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return null;
       },
     };
-  }, [later, patchAccount, patchDesign, refreshLiveStatus, setPublication, simulateGeneration, state]);
+  }, [later, patchAccount, patchDesign, refreshLiveStatus, runTrends, setPublication, simulateGeneration, state]);
 
   if (!state) {
     return <div className="grid min-h-screen place-items-center font-display text-xl">Chargement…</div>;
   }
 
   const accounts = state.settings.demoMode ? state.accounts : state.accounts.map(realView);
-  return <Ctx.Provider value={{ ...state, accounts, ...actions }}>{children}</Ctx.Provider>;
+  const trendsInfo: TrendsInfo = {
+    trendReport: state.settings.demoMode ? demoTrendReport : (serverTrends?.report ?? null),
+    trendsRunning,
+    trendsError: state.settings.demoMode ? null : trendsError,
+  };
+  return <Ctx.Provider value={{ ...state, accounts, ...actions, ...trendsInfo }}>{children}</Ctx.Provider>;
 }
 
 export function useStore(): Store {

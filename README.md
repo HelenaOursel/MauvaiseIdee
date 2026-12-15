@@ -15,6 +15,7 @@ Les clés restent côté serveur, dans `.env.local` (jamais commité, jamais env
 ```
 RECRAFT_API_TOKEN=...
 PRINTIFY_API_TOKEN=...
+SERPAPI_API_KEY=...   # veille Google Trends (serpapi.com, 250 recherches gratuites par mois)
 ```
 
 Les images Recraft sont téléchargées dans `data/images/` (ignoré par git), car les liens Recraft expirent au bout de 24 h.
@@ -34,7 +35,8 @@ Puis ouvrir http://localhost:3000.
 |---|---|
 | Atelier | Lancer un lot : type de design, collection, nombre, type de texte, styles d'illustration et typographique, idées imposées ; prompts IA visibles |
 | Validation | Contrôles qualité (fichier, résolution, transparence, orthographe, doublons…), valider, régénérer ou rejeter |
-| Canaux | Statut de chaque design validé sur Printify, Etsy, Pinterest, Instagram et TikTok |
+| Canaux | Diffusion : statut de chaque design validé par canal. Supports : objets imprimés (configurés depuis le catalogue Printify) et choix des supports par canal |
+| Tendances | Veille Google Trends quotidienne : thèmes en hausse ou en baisse, recherches qui explosent, suggestions, idées envoyées à l'Atelier |
 | Statistiques | Chiffre d'affaires, marge nette estimée, commandes, ventes par support, clics, performance par design |
 | Styles | Bibliothèques prédéfinies : types de texte (consignes IA), styles d'illustration (Recraft), styles typographiques (aperçu en direct) |
 | Comptes | Clés d'API et autorisations des services, expiration et consommation ; solde Recraft et boutiques Printify en direct |
@@ -58,6 +60,15 @@ Logique dans `src/lib/dedup.ts`.
 - **Image** : l'empreinte perceptuelle de l'image générée est comparée au catalogue. Une image trop proche d'une existante est régénérée automatiquement (2 tentatives), puis bloquée.
 - **Exception** : un doublon n'est accepté que sur demande explicite, via « Générer quand même » dans l'Atelier ou « Autoriser ce doublon » en Validation.
 - Les seuils (ressemblance des textes, tolérance des images, nombre de régénérations) se règlent dans Paramètres.
+
+## Veille des tendances
+
+Source : Google Trends (Recherche Google ou Google Shopping), donc indépendante des boutiques (Etsy, Amazon…). Google n'ouvre son API officielle qu'à quelques développeurs sur candidature ; l'application passe donc par SerpApi.
+
+- Chaque thème suivi est une recherche Google (« t-shirt animaux », « art abstrait »…), modifiable dans la page.
+- Évolution : moyenne des 4 dernières semaines face aux 8 précédentes, sur 12 mois.
+- Coût : 1 requête par groupe de 5 thèmes, + 1 par thème avec recherches associées ; environ 4 requêtes par jour avec les thèmes par défaut.
+- En mode réel, la veille se lance seule une fois par jour à l'ouverture de l'application ; le dernier rapport est gardé dans `data/trends.json`.
 
 ## Validation automatique
 
