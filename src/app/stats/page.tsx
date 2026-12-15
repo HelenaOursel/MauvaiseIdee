@@ -22,7 +22,7 @@ function delta(cur: number, prev: number): string | null {
 }
 
 export default function StatsPage() {
-  const { orders, clicks, designs } = useStore();
+  const { orders, clicks, designs, settings } = useStore();
   const [period, setPeriod] = useState<Period>("30");
   const [asTable, setAsTable] = useState(false);
   const days = Number(period);
@@ -102,9 +102,11 @@ export default function StatsPage() {
   return (
     <>
       <PageHeader title="Statistiques" subtitle="Ventes Etsy, marges et trafic des canaux.">
-        <span className="rounded-full border-2 border-dashed border-charbon/40 px-3 py-1 text-xs font-semibold text-encre-douce">
-          Données simulées
-        </span>
+        {settings.demoMode && (
+          <span className="rounded-full border-2 border-dashed border-charbon/40 px-3 py-1 text-xs font-semibold text-encre-douce">
+            Données simulées
+          </span>
+        )}
         <Tabs
           value={period}
           onChange={setPeriod}
@@ -142,7 +144,11 @@ export default function StatsPage() {
             {asTable ? "Voir le graphique" : "Voir le tableau"}
           </Button>
         </div>
-        {asTable ? (
+        {!orders.length ? (
+          <p className="grid h-48 place-items-center rounded-xl border-2 border-dashed border-charbon/20 text-sm text-encre-douce">
+            Aucune vente pour l&apos;instant. Les commandes Etsy apparaîtront ici une fois la boutique branchée.
+          </p>
+        ) : asTable ? (
           <div className="max-h-80 overflow-y-auto">
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-white">

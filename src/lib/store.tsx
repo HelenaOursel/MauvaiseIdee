@@ -8,7 +8,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ACCENTS, CONCEPT_POOL } from "./data";
 import { animalIcon } from "./icons";
 import {
-  IMAGE_MAX_RETRIES,
+  dedupConfig,
+  setDedupConfig,
   describeHit,
   findConceptDuplicate,
   findImageDuplicate,
@@ -22,14 +23,18 @@ import {
   DEFAULT_TEXT_STYLES,
   DEFAULT_TYPO_STYLES,
   DEMO_SLOGANS,
+  buildRecraftPrompt,
   hasDrawing,
   hasSlogan,
   stepsFor,
 } from "./styles";
+import type { StatusResponse } from "@/app/api/status/route";
 import { allChecks, buildAccounts, buildSeed } from "./seed";
+import { DEFAULT_SETTINGS, MANUAL_CHECKS, autoValidationIssue, mergeSettings } from "./settings";
 import type {
   Account,
   Batch,
+  DataSet,
   ChannelId,
   Design,
   DesignKind,
@@ -37,6 +42,7 @@ import type {
   ImageFormat,
   Publication,
   ServiceId,
+  Settings,
   State,
   TextStyle,
   TypoStyle,
@@ -54,6 +60,8 @@ export interface LaunchOptions {
   typoStyleId?: string;
   format: ImageFormat;
   removeBackground: boolean;
+  /** Dessins générés avec la vraie API Recraft (consomme des unités). */
+  live?: boolean;
   /** Idées imposées à générer même si elles ressemblent à un design existant (demande explicite). */
   forcedIdeas?: string[];
 }
@@ -73,6 +81,8 @@ interface Actions {
   testAccount: (id: ServiceId) => void;
   connectAccount: (id: ServiceId, secret?: string) => void;
   disconnectAccount: (id: ServiceId) => void;
+  selectPrintifyShop: (shopId: number) => void;
+  refreshLiveStatus: () => Promise<void>;
   saveTextStyle: (s: TextStyle) => void;
   deleteTextStyle: (id: string) => void;
   saveIllustrationStyle: (s: IllustrationStyle) => void;
@@ -80,6 +90,127 @@ interface Actions {
   saveTypoStyle: (s: TypoStyle) => void;
   deleteTypoStyle: (id: string) => void;
   resetDemo: () => void;
+  updateSettings: (patch: Partial<Settings>) => void;
+  resetSettings: () => void;
+  /** Applique la validation automatique aux designs en attente ; renvoie le nombre de designs validés. */
+  applyAutoValidation: () => number;
+  deleteRejected: () => void;
+  /** Supprime designs, lots, publications, commandes et stats ; garde styles, comptes et paramètres. */
+  startFresh: () => void;
+  restoreDefaultStyles: () => void;
+  importState: (data: unknown) => string | null;
+}
+
+const VALIDATION_CHANNELS: ChannelId[] = ["printify", "etsy", "pinterest", "instagram"];
+
+/** Passe un design en « validé » et prépare ses publications. */
+function withValidation(s: State, id: string, auto = false): State {
+  const designs = s.designs.map((d) => {
+    if (d.id !== id) return d;
+    const next: Design = { ...d, status: "valide", validatedAt: nowIso(), autoValidated: auto || undefined, autoNote: undefined };
+    if (!auto) return next;
+    const qa = { ...next.qa };
+    const qaNotes = { ...next.qaNotes };
+    MANUAL_CHECKS.forEach((c) => {
+      if (!qa[c]) qaNotes[c] = "Considéré comme fait (validation automatique)";
+      qa[c] = true;
+    });
+    return { ...next, qa, qaNotes };
+  });
+  let publications = s.publications;
+  const set = (channel: ChannelId, status: Publication["status"]) => {
+    const exists = publications.some((p) => p.designId === id && p.channel === channel);
+    publications = exists
+      ? publications.map((p) => (p.designId === id && p.channel === channel ? { ...p, status, updatedAt: nowIso() } : p))
+      : [...publications, { designId: id, channel, status, updatedAt: nowIso() }];
+  };
+  VALIDATION_CHANNELS.forEach((c) => set(c, "a_faire"));
+  set("tiktok", "non_prevu");
+  return { ...s, designs, publications };
+}
+
+const EMPTY_DATA = (): DataSet => ({ designs: [], batches: [], publications: [], orders: [], clicks: [] });
+const pickData = (s: State): DataSet => ({
+  designs: s.designs,
+  batches: s.batches,
+  publications: s.publications,
+  orders: s.orders,
+  clicks: s.clicks,
+});
+const seedData = (): DataSet => pickData(buildSeed());
+
+/**
+ * Met les données affichées en accord avec le mode choisi : la démo et le mode réel ont chacun leurs
+ * données, celles de l'autre mode sont mises de côté (rien n'est perdu en passant de l'un à l'autre).
+ * Migre aussi les sauvegardes d'avant la séparation : en mode réel, seuls les designs générés pour de vrai restent.
+ */
+function alignData(s: State): State {
+  const want = s.settings.demoMode ? "demo" : "real";
+  if (!s.dataMode) {
+    if (want === "demo") return { ...s, dataMode: "demo" };
+    const realIds = new Set(s.designs.filter((d) => d.live).map((d) => d.id));
+    const realBatches = new Set(s.designs.filter((d) => d.live).map((d) => d.batchId));
+    const real: DataSet = {
+      designs: s.designs.filter((d) => realIds.has(d.id)),
+      batches: s.batches.filter((b) => realBatches.has(b.id)),
+      publications: s.publications.filter((p) => realIds.has(p.designId)),
+      orders: [],
+      clicks: [],
+    };
+    const demo: DataSet = {
+      designs: s.designs.filter((d) => !realIds.has(d.id)),
+      batches: s.batches.filter((b) => !realBatches.has(b.id)),
+      publications: s.publications.filter((p) => !realIds.has(p.designId)),
+      orders: s.orders,
+      clicks: s.clicks,
+    };
+    return { ...s, ...real, dataMode: "real", inactive: demo };
+  }
+  if (s.dataMode === want) return s;
+  const next = s.inactive ?? (want === "demo" ? seedData() : EMPTY_DATA());
+  return { ...s, ...next, dataMode: want, inactive: pickData(s) };
+}
+
+/**
+ * En mode réel, les comptes encore simulés (Etsy, Pinterest…) apparaissent comme non branchés :
+ * leurs boutiques, droits et tests fictifs n'ont rien à faire à côté des vraies données.
+ */
+function realView(a: Account): Account {
+  if (a.live) return a;
+  return {
+    ...a,
+    status: "deconnecte",
+    unavailable: true,
+    accountLabel: undefined,
+    secretHint: undefined,
+    scopes: [],
+    expiresAt: undefined,
+    lastCheck: undefined,
+    usage: undefined,
+    note: "Pas encore branché en mode réel : ce compte n'existe que dans la démo pour l'instant.",
+  };
+}
+
+const isToday = (iso?: string) => !!iso && new Date(iso).toDateString() === new Date().toDateString();
+
+/** Valide automatiquement les designs `ids` qui remplissent les critères ; note la raison pour les autres. */
+function runAutoValidation(s: State, ids: string[]): { state: State; validated: string[] } {
+  let next = s;
+  const validated: string[] = [];
+  let today = s.designs.filter((d) => d.autoValidated && isToday(d.validatedAt)).length;
+  for (const id of ids) {
+    const d = next.designs.find((x) => x.id === id);
+    if (!d || d.status !== "a_valider") continue;
+    const issue = autoValidationIssue(d, next.settings, today);
+    if (issue) {
+      next = { ...next, designs: next.designs.map((x) => (x.id === id ? { ...x, autoNote: issue } : x)) };
+    } else {
+      next = withValidation(next, id, true);
+      validated.push(id);
+      today++;
+    }
+  }
+  return { state: next, validated };
 }
 
 type Store = State & Actions;
@@ -129,15 +260,21 @@ function finalize(d: Design, all: Design[], batch?: Batch): Design {
   const drawing = hasDrawing(d.kind);
   const issue = hasSlogan(d.kind) ? sloganIssue(d.slogan) : null;
   const dd = dedupResult(d, all);
+  const real = d.live && drawing;
   // Contrôles d'image seulement s'il y a un dessin ; la typographie est vectorielle et composée par l'application.
-  const resolutionOk = !drawing || Math.random() > 0.1;
-  const coupeOk = Math.random() > 0.08;
+  // Image réelle : le SVG est net à toute taille ; le PNG Recraft fait 1024 px et doit être agrandi.
+  const resolutionOk = !drawing || (real ? d.format === "vector" : Math.random() > 0.1);
+  const coupeOk = real ? true : Math.random() > 0.08;
   const transparenceOk = !drawing || d.format === "vector" || (batch?.removeBackground ?? true);
   const qaNotes: Design["qaNotes"] = {};
   if (issue) qaNotes.orthographe = issue;
   Object.assign(qaNotes, dd.notes);
-  if (!resolutionOk) qaNotes.resolution = "3 072 px détectés";
+  if (!resolutionOk) qaNotes.resolution = real ? "PNG de 1024 px : agrandissement nécessaire avant impression" : "3 072 px détectés";
   if (!coupeOk) qaNotes.coupe = "Oreille coupée en haut à droite";
+  if (real) {
+    qaNotes.coupe = "Pas encore vérifié automatiquement : regarde l'aperçu";
+    if (!dd.notes.doublon_image) qaNotes.doublon_image = "Empreinte simulée : calcul réel à brancher";
+  }
   if (!transparenceOk) qaNotes.transparence = "Fond blanc détecté (détourage désactivé)";
   return {
     ...d,
@@ -164,6 +301,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const timers = useRef<number[]>([]);
   // Copie de l'état lisible depuis les minuteries (qui gardent sinon une valeur périmée).
   const stateRef = useRef<State | null>(null);
+  const refreshRef = useRef<(() => Promise<void>) | null>(null);
+  const autoPublishRef = useRef<((ids: string[]) => void) | null>(null);
+  // Statut de chaque design au rendu précédent : sert à repérer les générations qui viennent de se terminer.
+  const prevStatus = useRef<Map<string, Design["status"]>>(new Map());
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
@@ -181,6 +322,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // Les sauvegardes antérieures à la page Comptes n'ont pas de comptes : on les ajoute.
     const base: State = {
       ...seeded,
+      settings: mergeSettings(seeded.settings),
       accounts: seeded.accounts ?? buildAccounts(),
       textStyles: seeded.textStyles ?? DEFAULT_TEXT_STYLES,
       illustrationStyles: seeded.illustrationStyles ?? DEFAULT_ILLUSTRATION_STYLES,
@@ -201,13 +343,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const publications = base.publications.map((p) =>
       p.status === "en_cours" ? { ...p, status: "publie" as const, updatedAt: nowIso() } : p,
     );
-    setState({ ...base, designs, publications });
+    setDedupConfig(base.settings.dedup);
+    setState(alignData({ ...base, designs, publications }));
     const pending = timers.current;
     return () => pending.forEach((t) => window.clearTimeout(t));
   }, []);
 
   useEffect(() => {
     if (state) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }, [state]);
+
+  const dedupSettings = state?.settings.dedup;
+  useEffect(() => {
+    if (dedupSettings) setDedupConfig(dedupSettings);
+  }, [dedupSettings]);
+
+  // Validation automatique : dès qu'une génération se termine, on applique les critères des paramètres.
+  useEffect(() => {
+    if (!state) return;
+    const finished = state.designs
+      .filter((d) => d.status === "a_valider" && prevStatus.current.get(d.id) === "generation")
+      .map((d) => d.id);
+    prevStatus.current = new Map(state.designs.map((d) => [d.id, d.status]));
+    if (!finished.length || !state.settings.autoValidation.enabled) return;
+    const { state: next, validated } = runAutoValidation(state, finished);
+    prevStatus.current = new Map(next.designs.map((d) => [d.id, d.status]));
+    // Forme fonctionnelle : ne pas écraser une mise à jour arrivée entre-temps.
+    setState((cur) => (cur === state ? next : cur ? runAutoValidation(cur, finished).state : cur));
+    if (validated.length) autoPublishRef.current?.(validated);
   }, [state]);
 
   const later = useCallback((ms: number, fn: () => void) => {
@@ -222,11 +385,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
    * Simule la génération selon le type de design :
    * - IA texte (concept / slogan), puis Recraft (image, détourage) s'il y a un dessin,
    * - mise en forme typographique s'il y a un slogan, puis contrôle anti-doublon → à valider.
-   * Une image trop proche d'une existante est régénérée automatiquement (IMAGE_MAX_RETRIES fois),
+   * Une image trop proche d'une existante est régénérée automatiquement (dedupConfig.imageMaxRetries fois),
    * sauf si le doublon a été explicitement autorisé.
    */
   const simulateGeneration = useCallback(
-    (items: { id: string; kind: DesignKind }[]) => {
+    (items: { id: string; kind: DesignKind; live?: boolean }[]) => {
       const finish = (id: string, attempt: number) => {
         const s = stateRef.current;
         const d = s?.designs.find((x) => x.id === id);
@@ -239,11 +402,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const others = s.designs.filter((o) => o.id !== id);
         const hash = mockImageHash(others);
         const hit = d.duplicateAllowed ? null : findImageDuplicate(hash, others);
-        if (hit && attempt < IMAGE_MAX_RETRIES) {
+        if (hit && attempt < dedupConfig.imageMaxRetries) {
           patchDesign(id, (x) => ({
             ...x,
             step: "image",
-            generationNote: `${describeHit(hit)} : nouvelle tentative ${attempt + 1}/${IMAGE_MAX_RETRIES}`,
+            generationNote: `${describeHit(hit)} : nouvelle tentative ${attempt + 1}/${dedupConfig.imageMaxRetries}`,
           }));
           later(rand(1300, 1800), () => patchDesign(id, (x) => ({ ...x, step: "detourage" })));
           later(rand(2300, 2900), () => finish(id, attempt + 1));
@@ -253,8 +416,56 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           finalize({ ...x, imageHash: hash }, st.designs, st.batches.find((b) => b.id === x.batchId)),
         );
       };
-      items.forEach(({ id, kind }, i) => {
+      /** Appel réel à Recraft (via le serveur), puis finalisation. Aucune régénération automatique payante. */
+      const runLive = async (id: string, kind: DesignKind) => {
+        const s = stateRef.current;
+        const d = s?.designs.find((x) => x.id === id);
+        if (!s || !d) return;
+        const batch = s.batches.find((b) => b.id === d.batchId);
+        const illus = s.illustrationStyles.find((x) => x.id === d.illustrationStyleId);
+        patchDesign(id, (x) => ({ ...x, step: "image" }));
+        try {
+          const res = await fetch("/api/recraft/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              designId: id,
+              prompt: buildRecraftPrompt(illus, d.character),
+              format: d.format,
+              removeBackground: batch?.removeBackground,
+              palette: illus?.palette,
+              styleId: illus?.recraftStyleId,
+            }),
+          });
+          const j = (await res.json()) as { file?: string; credits?: number; error?: string };
+          if (!res.ok || !j.file) throw new Error(j.error ?? `Erreur ${res.status}`);
+          if (kind === "combo") {
+            patchDesign(id, (x) => ({ ...x, step: "composition" }));
+            await new Promise((r) => window.setTimeout(r, 700));
+          }
+          patchDesign(id, (x, st) =>
+            finalize(
+              { ...x, imageFile: j.file, creditsUsed: j.credits, imageHash: randomHash() },
+              st.designs,
+              st.batches.find((b) => b.id === x.batchId),
+            ),
+          );
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          patchDesign(id, (x, st) => {
+            const f = finalize(x, st.designs, st.batches.find((b) => b.id === x.batchId));
+            return { ...f, qa: { ...f.qa, fichier: false }, qaNotes: { ...f.qaNotes, fichier: `Génération Recraft échouée : ${msg}` } };
+          });
+        }
+        refreshRef.current?.();
+      };
+
+      items.forEach(({ id, kind, live }, i) => {
         const start = i * 700;
+        if (live && hasDrawing(kind)) {
+          later(start + rand(700, 1000), () => void runLive(id, kind));
+          return;
+        }
         const steps = stepsFor(kind);
         steps.slice(1).forEach((step, k) =>
           later(start + (k + 1) * 1300 + rand(-200, 200), () => patchDesign(id, (d) => ({ ...d, step }))),
@@ -280,11 +491,117 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setState((s) => (s ? { ...s, accounts: s.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)) } : s));
   }, []);
 
+  /** Lit l'état réel de Recraft et Printify (clés côté serveur) et met à jour les comptes. */
+  const refreshLiveStatus = useCallback(async () => {
+    let st: StatusResponse;
+    try {
+      const res = await fetch("/api/status", { cache: "no-store" });
+      if (!res.ok) return;
+      st = (await res.json()) as StatusResponse;
+    } catch {
+      return;
+    }
+    const r = st.recraft;
+    if (r.configured) {
+      patchAccount("recraft", {
+        live: true,
+        status: r.ok ? "connecte" : "expire",
+        accountLabel: r.name,
+        secretHint: r.secretHint,
+        balance: r.credits,
+        usage: undefined,
+        lastCheck: st.checkedAt,
+        lastCheckOk: r.ok,
+        note: !r.ok
+          ? `Clé refusée : ${r.error}`
+          : r.credits === 0
+            ? "Solde API à 0 : recharge tes unités API sur recraft.ai (le solde API est distinct de l'abonnement)."
+            : undefined,
+      });
+    }
+    const p = st.printify;
+    if (p.configured) {
+      const shops = p.shops ?? [];
+      const etsy = shops.find((x) => x.sales_channel === "etsy");
+      setState((s) => {
+        if (!s) return s;
+        return {
+          ...s,
+          accounts: s.accounts.map((a) => {
+            if (a.id !== "printify") return a;
+            const selected = shops.some((x) => x.id === a.selectedShopId) ? a.selectedShopId : (etsy ?? shops[0])?.id;
+            const shop = shops.find((x) => x.id === selected);
+            return {
+              ...a,
+              live: true,
+              status: p.ok ? "connecte" : "expire",
+              secretHint: p.secretHint,
+              shops,
+              selectedShopId: selected,
+              expiresAt: p.expiresAt,
+              accountLabel: shop ? `Boutique : ${shop.title} (${shop.sales_channel})` : undefined,
+              lastCheck: st.checkedAt,
+              lastCheckOk: p.ok,
+              note: !p.ok
+                ? `Clé refusée : ${p.error}`
+                : !etsy
+                  ? "Aucune boutique Etsy reliée à Printify. Pour vendre sur Etsy, ajoute-la dans Printify (Mes boutiques → Ajouter une boutique → Etsy)."
+                  : undefined,
+            };
+          }),
+        };
+      });
+    }
+  }, [patchAccount]);
+
+  useEffect(() => {
+    refreshRef.current = refreshLiveStatus;
+  }, [refreshLiveStatus]);
+
+  // Au démarrage, une fois l'état chargé : lecture de l'état réel des comptes.
+  const loaded = state !== null;
+  useEffect(() => {
+    if (loaded) void refreshLiveStatus();
+  }, [loaded, refreshLiveStatus]);
+
   const actions = useMemo<Actions>(() => {
+    /** Publie sur les canaux choisis dans Paramètres, juste après une validation automatique. */
+    const autoPublish = (ids: string[]) => {
+      const channels = state?.settings.autoValidation.autoPublish ?? [];
+      ids.forEach((id, i) => {
+        channels.forEach((c) => {
+          if (c === "etsy") {
+            // Etsy passe par Printify : on attend que le produit Printify soit publié.
+            later(i * 400 + 4000, () => {
+              const printed = stateRef.current?.publications.some(
+                (p) => p.designId === id && p.channel === "printify" && p.status === "publie",
+              );
+              if (printed) publish(id, "etsy");
+            });
+          } else {
+            later(i * 400 + 300, () => publish(id, c));
+          }
+        });
+      });
+    };
+    autoPublishRef.current = autoPublish;
+
     const publish = (designId: string, channel: ChannelId) => {
       setPublication(designId, channel, { status: "en_cours", error: undefined, note: undefined, updatedAt: nowIso() });
       const account = state?.accounts.find((a) => a.id === channel);
+      const demo = state?.settings.demoMode ?? true;
       later(rand(1200, 2200), () => {
+        if (!demo) {
+          setPublication(designId, channel, {
+            status: "erreur",
+            error:
+              channel === "printify"
+                ? "Publication réelle pas encore branchée : choisis le support, le fournisseur et les prix Printify"
+                : "Publication réelle pas encore branchée pour ce canal",
+            updatedAt: nowIso(),
+          });
+          return;
+        }
         if (account && (account.status === "expire" || account.status === "deconnecte")) {
           setPublication(designId, channel, {
             status: "erreur",
@@ -391,11 +708,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             qa: allChecks(false),
             qaNotes: {},
             duplicateAllowed: c.forced || undefined,
+            live: (o.live && hasDrawing(o.kind)) || undefined,
           };
         });
         const batch: Batch = { id: batchId, createdAt: nowIso(), ...o, skipped };
         setState((s) => (s ? { ...s, designs: [...s.designs, ...created], batches: [...s.batches, batch] } : s));
-        simulateGeneration(created.map((d) => ({ id: d.id, kind: d.kind })));
+        simulateGeneration(created.map((d) => ({ id: d.id, kind: d.kind, live: d.live })));
         return batchId;
       },
 
@@ -422,20 +740,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       toggleManualCheck: (id, check) => patchDesign(id, (d) => ({ ...d, qa: { ...d.qa, [check]: !d.qa[check] } })),
 
-      validate: (id) => {
-        patchDesign(id, (d) => ({ ...d, status: "valide" }));
-        (["printify", "etsy", "pinterest", "instagram"] as ChannelId[]).forEach((c) =>
-          setPublication(id, c, { status: "a_faire", updatedAt: nowIso() }),
-        );
-        setPublication(id, "tiktok", { status: "non_prevu" });
-      },
+      validate: (id) => setState((s) => (s ? withValidation(s, id) : s)),
 
       reject: (id, reason) => patchDesign(id, (d) => ({ ...d, status: "rejete", rejectReason: reason || undefined })),
 
       restore: (id) => patchDesign(id, (d) => ({ ...d, status: "a_valider", rejectReason: undefined })),
 
       regenerate: (id) => {
-        const kind = state?.designs.find((d) => d.id === id)?.kind ?? "combo";
+        const existing = state?.designs.find((d) => d.id === id);
+        const kind = existing?.kind ?? "combo";
         patchDesign(id, (d) => ({
           ...d,
           status: "generation",
@@ -443,8 +756,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           version: d.version + 1,
           rejectReason: undefined,
           generationNote: undefined,
+          imageFile: undefined,
         }));
-        simulateGeneration([{ id, kind }]);
+        simulateGeneration([{ id, kind, live: existing?.live }]);
       },
 
       publish,
@@ -465,6 +779,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       testAccount: (id) => {
         const a = state?.accounts.find((x) => x.id === id);
+        if (a?.live) {
+          patchAccount(id, { lastCheck: undefined });
+          void refreshLiveStatus();
+          return;
+        }
         patchAccount(id, { lastCheck: undefined });
         later(rand(700, 1300), () =>
           patchAccount(id, { lastCheck: nowIso(), lastCheckOk: a?.status === "connecte" || a?.status === "limite" }),
@@ -485,6 +804,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         });
       },
 
+      selectPrintifyShop: (shopId) =>
+        setState((s) => {
+          if (!s) return s;
+          return {
+            ...s,
+            accounts: s.accounts.map((a) => {
+              if (a.id !== "printify") return a;
+              const shop = a.shops?.find((x) => x.id === shopId);
+              return { ...a, selectedShopId: shopId, accountLabel: shop ? `Boutique : ${shop.title} (${shop.sales_channel})` : a.accountLabel };
+            }),
+          };
+        }),
+
+      refreshLiveStatus,
+
       disconnectAccount: (id) =>
         patchAccount(id, { status: "deconnecte", secretHint: undefined, expiresAt: undefined, lastCheckOk: undefined }),
 
@@ -504,19 +838,84 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setState((s) => (s && s.typoStyles.length > 1 ? { ...s, typoStyles: s.typoStyles.filter((x) => x.id !== id) } : s)),
 
       resetDemo: () => {
+        // Remet les données de la démo à leur état d'origine, sans toucher aux données réelles.
+        setState((s) => {
+          if (!s) return s;
+          if (s.dataMode === "real") return { ...s, inactive: seedData() };
+          timers.current.forEach((t) => window.clearTimeout(t));
+          timers.current = [];
+          return { ...s, ...seedData() };
+        });
+      },
+
+      updateSettings: (patch) =>
+        setState((s) => {
+          if (!s) return s;
+          const switching = patch.demoMode !== undefined && patch.demoMode !== s.settings.demoMode;
+          // Pas de changement de mode pendant une génération : elle écrirait dans les mauvaises données.
+          if (switching && s.designs.some((d) => d.status === "generation")) return s;
+          return alignData({ ...s, settings: { ...s.settings, ...patch } });
+        }),
+
+      resetSettings: () => setState((s) => (s ? alignData({ ...s, settings: DEFAULT_SETTINGS }) : s)),
+
+      applyAutoValidation: () => {
+        if (!state) return 0;
+        const pending = state.designs.filter((d) => d.status === "a_valider").map((d) => d.id);
+        const { state: next, validated } = runAutoValidation(state, pending);
+        setState(next);
+        autoPublish(validated);
+        return validated.length;
+      },
+
+      deleteRejected: () =>
+        setState((s) => {
+          if (!s) return s;
+          const gone = new Set(s.designs.filter((d) => d.status === "rejete").map((d) => d.id));
+          return {
+            ...s,
+            designs: s.designs.filter((d) => !gone.has(d.id)),
+            publications: s.publications.filter((p) => !gone.has(p.designId)),
+          };
+        }),
+
+      startFresh: () => {
         timers.current.forEach((t) => window.clearTimeout(t));
         timers.current = [];
-        localStorage.removeItem(STORAGE_KEY);
-        setState(buildSeed());
+        setState((s) => (s ? { ...s, designs: [], batches: [], publications: [], orders: [], clicks: [] } : s));
+      },
+
+      restoreDefaultStyles: () =>
+        setState((s) =>
+          s
+            ? { ...s, textStyles: DEFAULT_TEXT_STYLES, illustrationStyles: DEFAULT_ILLUSTRATION_STYLES, typoStyles: DEFAULT_TYPO_STYLES }
+            : s,
+        ),
+
+      importState: (data) => {
+        const d = data as Partial<State> | null;
+        const lists = ["designs", "batches", "publications", "orders", "clicks", "accounts", "textStyles", "illustrationStyles", "typoStyles"] as const;
+        if (!d || typeof d !== "object" || !lists.every((k) => Array.isArray(d[k]))) {
+          return "Fichier non reconnu : ce n'est pas une sauvegarde de Mauvaise Idée Studio.";
+        }
+        timers.current.forEach((t) => window.clearTimeout(t));
+        timers.current = [];
+        const imported = d as State;
+        const settings = mergeSettings(imported.settings);
+        setDedupConfig(settings.dedup);
+        setState(alignData({ ...imported, settings }));
+        void refreshLiveStatus();
+        return null;
       },
     };
-  }, [later, patchAccount, patchDesign, setPublication, simulateGeneration, state]);
+  }, [later, patchAccount, patchDesign, refreshLiveStatus, setPublication, simulateGeneration, state]);
 
   if (!state) {
     return <div className="grid min-h-screen place-items-center font-display text-xl">Chargement…</div>;
   }
 
-  return <Ctx.Provider value={{ ...state, ...actions }}>{children}</Ctx.Provider>;
+  const accounts = state.settings.demoMode ? state.accounts : state.accounts.map(realView);
+  return <Ctx.Provider value={{ ...state, accounts, ...actions }}>{children}</Ctx.Provider>;
 }
 
 export function useStore(): Store {

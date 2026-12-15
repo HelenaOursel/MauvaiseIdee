@@ -9,7 +9,7 @@ import { useStore } from "@/lib/store";
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { designs, publications, accounts, resetDemo } = useStore();
+  const { designs, publications, accounts, settings } = useStore();
 
   const toValidate = designs.filter((d) => d.status === "a_valider").length;
   const generating = designs.filter((d) => d.status === "generation").length;
@@ -23,6 +23,7 @@ export function Sidebar() {
     { href: "/stats", label: "Statistiques", icon: "chart-line" },
     { href: "/styles", label: "Styles", icon: "palette" },
     { href: "/comptes", label: "Comptes", icon: "key", badge: accountIssues ? `${accountIssues} à revoir` : undefined, alert: accountIssues > 0 },
+    { href: "/parametres", label: "Paramètres", icon: "gear" },
   ];
 
   return (
@@ -59,20 +60,19 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="mt-auto space-y-3 text-xs text-encre-douce">
-        <p className="rounded-xl border-2 border-dashed border-charbon/30 p-3 leading-relaxed">
-          <strong className="text-charbon">Mode démo.</strong> Données et générations fictives, gardées dans ce
-          navigateur.
-        </p>
-        <button
-          onClick={() => {
-            if (confirm("Réinitialiser toutes les données de démonstration ?")) resetDemo();
-          }}
-          className="underline decoration-dotted underline-offset-2 hover:text-charbon"
-        >
-          Réinitialiser la démo
-        </button>
-      </div>
+      <Link
+        href="/parametres"
+        className="mt-auto block rounded-xl border-2 border-dashed border-charbon/30 p-3 text-xs leading-relaxed text-encre-douce hover:border-charbon/60"
+      >
+        <span className="mb-1 flex items-center gap-2 text-sm font-bold text-charbon">
+          <Icon name={settings.demoMode ? "flask" : "bolt"} className="w-4" />
+          {settings.demoMode ? "Mode démo" : "Mode réel"}
+        </span>
+        {settings.demoMode
+          ? "Générations et publications simulées, aucun crédit dépensé."
+          : "Dessins générés par Recraft : chaque lot consomme des unités."}
+        {settings.autoValidation.enabled && <span className="mt-1 block font-semibold text-charbon">Validation automatique activée</span>}
+      </Link>
     </aside>
   );
 }

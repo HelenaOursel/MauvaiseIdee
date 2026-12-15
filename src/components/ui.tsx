@@ -81,3 +81,36 @@ export const euros = (n: number, digits = 0) =>
 
 export const dateCourte = (iso: string) =>
   new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+
+/** Interrupteur accessible (rôle switch). */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border-2 border-charbon transition disabled:opacity-40 ${
+        checked ? "bg-sauge" : "bg-charbon/15"
+      }`}
+    >
+      <span
+        className={`inline-block h-5 w-5 rounded-full border-2 border-charbon bg-white shadow-dur-sm transition-transform ${
+          checked ? "translate-x-[1.35rem]" : "translate-x-0.5"
+        }`}
+      />
+    </button>
+  );
+}

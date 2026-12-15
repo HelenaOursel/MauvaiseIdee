@@ -47,17 +47,20 @@ function Section({ title, icon, children, aside }: { title: string; icon: IconNa
 const selectCls = "w-full rounded-lg border-2 border-charbon bg-white px-2.5 py-1.5 text-sm";
 
 export default function AtelierPage() {
-  const { designs, batches, accounts, textStyles, illustrationStyles, typoStyles, launchBatch } = useStore();
+  const { designs, batches, accounts, textStyles, illustrationStyles, typoStyles, settings, launchBatch } = useStore();
+  const defaults = settings.defaults;
 
-  const [kind, setKind] = useState<DesignKind>("combo");
-  const [collectionId, setCollectionId] = useState(COLLECTIONS[0].id);
-  const [count, setCount] = useState(5);
+  const [kind, setKind] = useState<DesignKind>(defaults.kind);
+  const [collectionId, setCollectionId] = useState(
+    COLLECTIONS.some((c) => c.id === defaults.collectionId) ? defaults.collectionId : COLLECTIONS[0].id,
+  );
+  const [count, setCount] = useState(Math.min(12, Math.max(1, defaults.count)));
   const [ideasText, setIdeasText] = useState("");
   const [textStyleId, setTextStyleId] = useState(textStyles[0]?.id ?? "");
   const [illustrationStyleId, setIllustrationStyleId] = useState(illustrationStyles[0]?.id ?? "");
   const [typoStyleId, setTypoStyleId] = useState(typoStyles[0]?.id ?? "");
-  const [format, setFormat] = useState<ImageFormat>("vector");
-  const [removeBackground, setRemoveBackground] = useState(true);
+  const [format, setFormat] = useState<ImageFormat>(defaults.format);
+  const [removeBackground, setRemoveBackground] = useState(defaults.removeBackground);
   const [lastBatchId, setLastBatchId] = useState<string | null>(null);
   const [forced, setForced] = useState<string[]>([]);
 
@@ -67,9 +70,26 @@ export default function AtelierPage() {
   const illusStyle = illustrationStyles.find((s) => s.id === illustrationStyleId) ?? illustrationStyles[0];
   const typoStyle = typoStyles.find((s) => s.id === typoStyleId) ?? typoStyles[0];
 
-  const recraftReady = accounts.find((a) => a.id === "recraft")?.status === "connecte";
-  const textAiReady = accounts.find((a) => a.id === "ia_texte")?.status === "connecte";
-  const blocked = !textAiReady || (drawing && !recraftReady);
+  const recraft = accounts.find((a) => a.id === "recraft");
+  // Mode réel : sans IA texte branchée, les slogans viennent de la réserve d'exemples (pas de blocage).
+  const textAiReady = !settings.demoMode || accounts.find((a) => a.id === "ia_texte")?.status === "connecte";
+  // Mode réel : les dessins sont demandés à Recraft et facturés (1 000 unités = 1 $).
+  const live = !settings.demoMode && drawing;
+  const unitCost = format === "vector" ? 80 : 35 + (removeBackground ? 10 : 0);
+  const cost = live ? count * unitCost : 0;
+  const balance = recraft?.balance ?? 0;
+  const recraftReady = recraft?.status === "connecte" && (settings.demoMode || !!recraft.live);
+  const cap = settings.recraftMaxUnitsPerBatch;
+  const liveIssue = !live
+    ? null
+    : !recraftReady
+      ? "La clé Recraft est absente ou refusée."
+      : balance < cost
+        ? `Solde Recraft insuffisant : ${balance.toLocaleString("fr-FR")} unités pour ${cost.toLocaleString("fr-FR")} nécessaires.`
+        : cap > 0 && cost > cap
+          ? `Ce lot dépasse ton plafond de ${cap.toLocaleString("fr-FR")} unités (Paramètres).`
+          : null;
+  const blocked = !textAiReady || (drawing && !recraftReady) || !!liveIssue;
 
   const ideas = useMemo(() => ideasText.split("\n").map((l) => l.trim()).filter(Boolean), [ideasText]);
   // Aperçu du contrôle anti-doublon sur les idées imposées, avant tout appel aux IA.
@@ -120,6 +140,7 @@ export default function AtelierPage() {
       typoStyleId: slogan ? typoStyle?.id : undefined,
       format,
       removeBackground,
+      live,
       forcedIdeas: forced.filter((l) => ideas.includes(l)),
     });
     setLastBatchId(id);
@@ -275,6 +296,18 @@ export default function AtelierPage() {
                 <input type="checkbox" checked={removeBackground} onChange={(e) => setRemoveBackground(e.target.checked)} className="size-4 accent-charbon" />
                 Détourage automatique (fond transparent)
               </label>
+              {live && (
+                <div className={`mt-3 rounded-lg border-2 px-3 py-2 text-xs ${liveIssue ? "border-corail bg-[#fdeee9]" : "border-sauge bg-sauge/15"}`}>
+                  <p className="flex items-center gap-1.5 font-semibold">
+                    <Icon name="bolt" /> Mode réel : {cost.toLocaleString("fr-FR")} unités au plus (≈{" "}
+                    {(cost / 1000).toLocaleString("fr-FR", { style: "currency", currency: "USD" })})
+                  </p>
+                  <p className="mt-0.5 text-encre-douce">
+                    {unitCost} unités par dessin · solde {balance.toLocaleString("fr-FR")} unités
+                    {cap > 0 ? ` · plafond ${cap.toLocaleString("fr-FR")} par lot` : ""}
+                  </p>
+                </div>
+              )}
             </Section>
           )}
 
@@ -370,10 +403,22 @@ export default function AtelierPage() {
 
           {blocked && (
             <p className="mb-3 rounded-lg bg-[#fdeee9] px-3 py-2 text-sm">
-              {!textAiReady ? "L'IA texte n'est pas connectée." : "Recraft n'est pas connecté."}{" "}
-              <Link href={`/comptes#${!textAiReady ? "ia_texte" : "recraft"}`} className="font-semibold underline">
-                Voir les comptes
-              </Link>
+              {!textAiReady ? "L'IA texte n'est pas connectée." : (liveIssue ?? "Recraft n'est pas connecté.")}{" "}
+              {liveIssue && cap > 0 && cost > cap && recraftReady && balance >= cost ? (
+                <Link href="/parametres" className="font-semibold underline">
+                  Voir les paramètres
+                </Link>
+              ) : (
+                <Link href={`/comptes#${!textAiReady ? "ia_texte" : "recraft"}`} className="font-semibold underline">
+                  Voir les comptes
+                </Link>
+              )}
+            </p>
+          )}
+          {!settings.demoMode && slogan && (
+            <p className="mb-3 rounded-lg bg-creme px-3 py-2 text-xs text-encre-douce">
+              <strong className="text-charbon">Slogans d&apos;exemple.</strong> Aucune IA texte n&apos;est encore branchée :
+              les slogans viennent de la réserve d&apos;exemples, à retoucher à la validation si besoin.
             </p>
           )}
           <Button variant="primary" size="lg" className="w-full" onClick={launch} disabled={blocked}>

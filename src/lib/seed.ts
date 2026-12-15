@@ -2,6 +2,7 @@ import { ACCENTS, PRODUCTS, etsyFees } from "./data";
 import { animalIcon } from "./icons";
 import { DEFAULT_ILLUSTRATION_STYLES, DEFAULT_TEXT_STYLES, DEFAULT_TYPO_STYLES } from "./styles";
 import { randomHash } from "./dedup";
+import { DEFAULT_SETTINGS } from "./settings";
 import type { Account, CheckId, DailyClicks, Design, Order, ProductType, Publication, State } from "./types";
 
 // Générateur pseudo-aléatoire déterministe : la démo est identique à chaque réinitialisation.
@@ -321,6 +322,7 @@ export function buildSeed(): State {
   }
 
   return {
+    settings: DEFAULT_SETTINGS,
     textStyles: DEFAULT_TEXT_STYLES,
     illustrationStyles: DEFAULT_ILLUSTRATION_STYLES,
     typoStyles: DEFAULT_TYPO_STYLES,

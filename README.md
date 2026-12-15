@@ -2,7 +2,22 @@
 
 Interface de pilotage de la marque : création des designs, validation, diffusion par canal, statistiques et comptes de services.
 
-> **Version démo** : les générations Recraft, les publications et les ventes sont simulées. Les données sont gardées dans le navigateur (localStorage). Le lien « Réinitialiser la démo » remet les données de départ.
+> **Deux modes** (page Paramètres) :
+> - **Démo** : tout est simulé (générations, publications, ventes), sans aucun appel payant.
+> - **Réel** : les dessins sont générés par l'API Recraft, et l'état des comptes Recraft et Printify est lu en direct.
+>
+> Chaque mode a ses propres données : le mode réel démarre vide et les données fictives de la démo n'y apparaissent jamais. Les données sont gardées dans le navigateur (localStorage).
+
+## Clés d'API
+
+Les clés restent côté serveur, dans `.env.local` (jamais commité, jamais envoyé au navigateur) :
+
+```
+RECRAFT_API_TOKEN=...
+PRINTIFY_API_TOKEN=...
+```
+
+Les images Recraft sont téléchargées dans `data/images/` (ignoré par git), car les liens Recraft expirent au bout de 24 h.
 
 ## Lancer
 
@@ -22,7 +37,8 @@ Puis ouvrir http://localhost:3000.
 | Canaux | Statut de chaque design validé sur Printify, Etsy, Pinterest, Instagram et TikTok |
 | Statistiques | Chiffre d'affaires, marge nette estimée, commandes, ventes par support, clics, performance par design |
 | Styles | Bibliothèques prédéfinies : types de texte (consignes IA), styles d'illustration (Recraft), styles typographiques (aperçu en direct) |
-| Comptes | Clés d'API et autorisations des services, expiration et consommation |
+| Comptes | Clés d'API et autorisations des services, expiration et consommation ; solde Recraft et boutiques Printify en direct |
+| Paramètres | Mode démo ou réel, validation automatique selon des critères, seuils anti-doublon, valeurs par défaut de l'Atelier, plafond de dépense Recraft, sauvegarde, import et nettoyage des données |
 
 ## Types de design
 
@@ -41,6 +57,11 @@ Logique dans `src/lib/dedup.ts`.
 - **Texte** : le personnage et le slogan sont comparés à tout le catalogue (designs rejetés compris) **avant** l'appel Recraft. La comparaison est approximative et ignore accents, ponctuation et petites variantes.
 - **Image** : l'empreinte perceptuelle de l'image générée est comparée au catalogue. Une image trop proche d'une existante est régénérée automatiquement (2 tentatives), puis bloquée.
 - **Exception** : un doublon n'est accepté que sur demande explicite, via « Générer quand même » dans l'Atelier ou « Autoriser ce doublon » en Validation.
+- Les seuils (ressemblance des textes, tolérance des images, nombre de régénérations) se règlent dans Paramètres.
+
+## Validation automatique
+
+Désactivée par défaut. Une fois activée dans Paramètres, un design passe directement en « Validé » à la fin de sa génération si tous ses contrôles automatiques sont réussis et qu'il remplit les critères choisis : types de design concernés, doublons autorisés exclus, vectoriel uniquement, maximum par jour. Les contrôles humains (marque protégée, charte) sont alors considérés comme faits, et le design porte la mention « Validé automatiquement ». Il peut aussi être publié aussitôt sur les canaux choisis.
 
 ## Stack
 
@@ -48,7 +69,10 @@ Next.js 16 (App Router), React 19, Tailwind CSS 4, TypeScript.
 
 ## Structure
 
-- `src/app/` : pages (atelier, validation, canaux, stats, comptes)
+- `src/app/` : pages (atelier, validation, canaux, stats, styles, comptes, paramètres)
+- `src/app/api/` : routes serveur (état des comptes, génération Recraft, images stockées)
+- `src/lib/server/services.ts` : appels Recraft et Printify, côté serveur uniquement
+- `src/lib/settings.ts` : paramètres par défaut et critères de validation automatique
 - `src/components/` : composants partagés (barre latérale, graphiques, aperçu des designs)
 - `src/lib/store.tsx` : état et actions simulées, avec la même forme que les futurs appels d'API
 - `src/lib/types.ts` : types alignés sur les futures tables PostgreSQL
@@ -56,6 +80,7 @@ Next.js 16 (App Router), React 19, Tailwind CSS 4, TypeScript.
 
 ## Suite prévue
 
-1. Brancher l'API Recraft (génération, vectorisation, détourage).
-2. Déplacer les données dans PostgreSQL, et les clés côté serveur.
-3. Connecter Printify et Etsy, puis Pinterest et Instagram ; TikTok après l'audit.
+1. Brancher une IA texte pour les slogans (en mode réel, ils viennent pour l'instant d'une réserve d'exemples).
+2. Créer les produits Printify : choisir le support (blueprint), le fournisseur et les prix.
+3. Relier Etsy à Printify, puis Pinterest et Instagram ; TikTok après l'audit.
+4. Déplacer les données dans PostgreSQL.

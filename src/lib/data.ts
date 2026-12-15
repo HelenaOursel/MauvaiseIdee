@@ -11,7 +11,9 @@ export function expiresSoon(a: Account): boolean {
 }
 
 /** Compte expiré, non connecté ou dont l'autorisation expire dans 30 jours ou moins. */
-export const needsAttention = (a: Account) => a.status === "expire" || a.status === "deconnecte" || expiresSoon(a);
+export const needsAttention = (a: Account) =>
+  !a.unavailable &&
+  (a.status === "expire" || a.status === "deconnecte" || expiresSoon(a) || (!!a.live && a.balance === 0));
 
 export const COLLECTIONS: Collection[] = [
   {

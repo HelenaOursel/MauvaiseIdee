@@ -53,6 +53,12 @@ export interface Design {
   imageHash?: string; // empreinte perceptuelle 64 bits (hex)
   duplicateAllowed?: boolean; // doublon accepté sur demande explicite
   generationNote?: string; // ex. « Image trop proche de MIS-004 : nouvelle tentative »
+  live?: boolean; // généré avec les vraies API (et non simulé)
+  imageFile?: string; // fichier Recraft conservé dans data/images
+  creditsUsed?: number; // unités Recraft consommées
+  validatedAt?: string;
+  autoValidated?: boolean; // validé automatiquement selon les critères des paramètres
+  autoNote?: string; // pourquoi la validation automatique n'a pas eu lieu
 }
 
 export interface Batch {
@@ -68,6 +74,7 @@ export interface Batch {
   format: ImageFormat;
   removeBackground: boolean;
   forcedIdeas?: string[]; // idées imposées gardées malgré un doublon (demande explicite)
+  live?: boolean; // dessins générés avec la vraie API Recraft
   skipped?: { label: string; reason: string }[]; // concepts écartés comme doublons
 }
 
@@ -131,6 +138,11 @@ export interface Account {
   lastCheckOk?: boolean;
   usage?: { label: string; used: number; limit: number };
   note?: string;
+  live?: boolean; // état lu en direct depuis le serveur (clé dans .env.local)
+  unavailable?: boolean; // mode réel : service pas encore branché (rien à faire pour l'instant)
+  balance?: number; // Recraft : unités API restantes (1 000 = 1 $)
+  shops?: { id: number; title: string; sales_channel: string }[]; // Printify
+  selectedShopId?: number; // Printify : boutique utilisée pour créer les produits
 }
 
 // ---- Bibliothèque de styles prédéfinis ----
@@ -180,7 +192,44 @@ export interface TypoStyle {
   ornament: TypoOrnament;
 }
 
+export interface AutoValidation {
+  enabled: boolean;
+  kinds: DesignKind[]; // types de design concernés
+  excludeAllowedDuplicates: boolean; // un doublon autorisé repasse toujours par une validation humaine
+  vectorOnly: boolean; // dessins : uniquement les fichiers vectoriels
+  maxPerDay: number; // 0 = sans limite
+  autoPublish: ChannelId[]; // canaux publiés juste après une validation automatique
+}
+
+export interface Settings {
+  demoMode: boolean; // true : tout est simulé ; false : vraies API quand elles sont branchées
+  autoValidation: AutoValidation;
+  dedup: { textThreshold: number; imageMaxDistance: number; imageMaxRetries: number };
+  defaults: {
+    kind: DesignKind;
+    collectionId: string;
+    count: number;
+    format: ImageFormat;
+    removeBackground: boolean;
+  };
+  recraftMaxUnitsPerBatch: number; // plafond de dépense par lot (1 000 unités = 1 $), 0 = sans plafond
+}
+
+/** Données propres à un mode : la démo et le mode réel ont chacun les leurs. */
+export interface DataSet {
+  designs: Design[];
+  batches: Batch[];
+  publications: Publication[];
+  orders: Order[];
+  clicks: DailyClicks[];
+}
+
 export interface State {
+  settings: Settings;
+  /** Mode auquel appartiennent les données ci-dessous. */
+  dataMode?: "demo" | "real";
+  /** Données de l'autre mode, mises de côté jusqu'au prochain changement de mode. */
+  inactive?: DataSet;
   textStyles: TextStyle[];
   illustrationStyles: IllustrationStyle[];
   typoStyles: TypoStyle[];

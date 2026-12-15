@@ -30,6 +30,7 @@ function relative(iso: string): string {
 export default function ComptesPage() {
   const { accounts } = useStore();
   const ok = accounts.filter((a) => a.status === "connecte").length;
+  const off = accounts.filter((a) => a.unavailable).length;
   const attention = accounts.filter(needsAttention);
 
   return (
@@ -41,8 +42,9 @@ export default function ComptesPage() {
           <p className="text-sm font-medium text-encre-douce">Connectés</p>
           <p className="font-display text-3xl font-extrabold tabular-nums">
             {ok}
-            <span className="text-lg text-encre-douce">/{accounts.length}</span>
+            <span className="text-lg text-encre-douce">/{accounts.length - off}</span>
           </p>
+          {off > 0 && <p className="text-xs text-encre-douce">{off} pas encore branchés</p>}
         </Card>
         <Card className="px-5 py-4">
           <p className="text-sm font-medium text-encre-douce">À revoir</p>
@@ -51,9 +53,10 @@ export default function ComptesPage() {
           </p>
         </Card>
         <div className="rounded-2xl border-2 border-dashed border-charbon/30 px-5 py-4 text-sm leading-relaxed text-encre-douce">
-          <strong className="text-charbon">Sécurité.</strong> Dans la version réelle, les clés seront gardées côté
-          serveur (chiffrées), jamais dans le navigateur. Ici, en démo, une clé saisie n&apos;est ni envoyée ni
-          enregistrée : seuls ses premiers et derniers caractères sont conservés pour l&apos;affichage.
+          <strong className="text-charbon">Sécurité.</strong> Les comptes « En direct » (Recraft, Printify) utilisent des
+          clés gardées côté serveur dans <code>.env.local</code>, jamais envoyées au navigateur. Pour les autres, encore
+          simulés, une clé saisie n&apos;est ni envoyée ni enregistrée : seuls ses premiers et derniers caractères
+          sont conservés pour l&apos;affichage.
         </div>
       </div>
 
@@ -71,7 +74,9 @@ export default function ComptesPage() {
                   ? "jeton expiré, reconnecter le compte"
                   : a.status === "deconnecte"
                     ? "pas encore connecté"
-                    : `l'autorisation expire dans ${daysUntil(a.expiresAt)} jours`}
+                    : a.live && a.balance === 0
+                      ? "solde API à 0, recharger des unités sur recraft.ai"
+                      : `l'autorisation expire dans ${daysUntil(a.expiresAt)} jours`}
               </li>
             ))}
           </ul>
@@ -99,7 +104,8 @@ export default function ComptesPage() {
 }
 
 function AccountCard({ account: a }: { account: Account }) {
-  const { testAccount, connectAccount, disconnectAccount } = useStore();
+  const { testAccount, connectAccount, disconnectAccount, selectPrintifyShop } = useStore();
+  const off = !!a.unavailable;
   const [editingKey, setEditingKey] = useState(false);
   const [keyValue, setKeyValue] = useState("");
   const [authorizing, setAuthorizing] = useState(false);
@@ -128,7 +134,14 @@ function AccountCard({ account: a }: { account: Account }) {
     <Card className="flex flex-col p-5">
       <div id={a.id} className="mb-3 flex scroll-mt-6 items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="font-display text-xl font-bold">{a.name}</h3>
+          <h3 className="flex items-center gap-2 font-display text-xl font-bold">
+            {a.name}
+            {a.live && (
+              <span className="rounded-md border-2 border-charbon bg-jaune px-1.5 font-sans text-[10px] font-bold tracking-wide uppercase">
+                En direct
+              </span>
+            )}
+          </h3>
           <p className="text-sm text-encre-douce">{a.purpose}</p>
         </div>
         <span
@@ -223,6 +236,44 @@ function AccountCard({ account: a }: { account: Account }) {
         </div>
       )}
 
+      {a.live && a.balance !== undefined && (
+        <div className="mb-4 flex items-baseline justify-between rounded-xl border-2 border-charbon/15 px-3 py-2">
+          <span className="text-sm text-encre-douce">Solde API</span>
+          <span className={`tabular-nums ${a.balance === 0 ? "font-bold text-corail" : ""}`}>
+            <strong className="font-display text-xl">{a.balance.toLocaleString("fr-FR")}</strong> unités
+            <span className="ml-1.5 text-sm text-encre-douce">
+              ≈ {(a.balance / 1000).toLocaleString("fr-FR", { style: "currency", currency: "USD" })}
+            </span>
+          </span>
+        </div>
+      )}
+
+      {a.live && a.shops && a.shops.length > 0 && (
+        <div className="mb-4">
+          <p className="mb-1.5 text-sm text-encre-douce">Boutique utilisée</p>
+          <div className="space-y-1.5">
+            {a.shops.map((shop) => (
+              <label
+                key={shop.id}
+                className="flex cursor-pointer items-center gap-2 rounded-lg border-2 border-charbon/20 px-3 py-1.5 text-sm has-[:checked]:border-charbon has-[:checked]:bg-creme"
+              >
+                <input
+                  type="radio"
+                  name="printify-shop"
+                  checked={a.selectedShopId === shop.id}
+                  onChange={() => selectPrintifyShop(shop.id)}
+                  className="accent-charbon"
+                />
+                <span className="flex-1 font-semibold">{shop.title}</span>
+                <span className={`rounded px-1.5 text-xs font-semibold ${shop.sales_channel === "etsy" ? "bg-sauge" : "bg-charbon/10"}`}>
+                  {shop.sales_channel === "storefront" ? "Pop-up Store Printify" : shop.sales_channel}
+                </span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
       {a.note && <p className="mb-4 rounded-lg bg-creme px-3 py-2 text-xs leading-relaxed">{a.note}</p>}
 
       {editingKey && (
@@ -246,8 +297,14 @@ function AccountCard({ account: a }: { account: Account }) {
         </div>
       )}
 
-      <div className="mt-auto flex flex-wrap gap-2">
-        {a.authType === "api_key" && !editingKey && (
+      <div className={`mt-auto flex flex-wrap gap-2 ${off ? "hidden" : ""}`}>
+        {a.live && (
+          <p className="w-full text-xs text-encre-douce">
+            <Icon name="key" className="mr-1" />
+            Clé lue côté serveur dans <code>.env.local</code> : pour la changer, modifie ce fichier puis redémarre l&apos;application.
+          </p>
+        )}
+        {!a.live && a.authType === "api_key" && !editingKey && (
           <Button size="sm" variant={connected ? "secondary" : "primary"} onClick={() => setEditingKey(true)}>
             {connected ? "Remplacer la clé" : "Ajouter une clé"}
           </Button>
@@ -267,7 +324,7 @@ function AccountCard({ account: a }: { account: Account }) {
             Tester
           </Button>
         )}
-        {connected && (
+        {connected && !a.live && (
           <Button
             size="sm"
             variant="ghost"

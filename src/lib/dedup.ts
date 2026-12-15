@@ -4,9 +4,16 @@
 // - Image : empreinte perceptuelle 64 bits (pHash/dHash dans la version réelle, calculée en Python
 //   sur le fichier Recraft) comparée par distance de Hamming.
 
-export const TEXT_THRESHOLD = 0.85; // au-delà : considéré comme le même texte
-export const IMAGE_MAX_DISTANCE = 10; // bits différents sur 64 : en deçà, même image
-export const IMAGE_MAX_RETRIES = 2; // régénérations automatiques si l'image est un doublon
+/** Seuils réglables dans Paramètres (mis à jour par le store). */
+export const dedupConfig = {
+  textThreshold: 0.85, // au-delà : considéré comme le même texte
+  imageMaxDistance: 10, // bits différents sur 64 : en deçà, même image
+  imageMaxRetries: 2, // régénérations automatiques si l'image est un doublon
+};
+
+export function setDedupConfig(c: Partial<typeof dedupConfig>) {
+  Object.assign(dedupConfig, c);
+}
 
 const PLACEHOLDER = /slogan à écrire/i;
 export const isPlaceholder = (s: string) => !s.trim() || PLACEHOLDER.test(s);
@@ -63,7 +70,7 @@ export interface DuplicateHit {
 export function findConceptDuplicate(c: Concept, others: (Concept & { id: string })[]): DuplicateHit | null {
   let best: DuplicateHit | null = null;
   const keep = (hit: DuplicateHit) => {
-    if (hit.score >= TEXT_THRESHOLD && (!best || hit.score > best.score)) best = hit;
+    if (hit.score >= dedupConfig.textThreshold && (!best || hit.score > best.score)) best = hit;
   };
   for (const o of others) {
     keep({ id: o.id, field: "personnage", score: similarity(c.character, o.character) });
@@ -87,7 +94,7 @@ export function findImageDuplicate(hash: string, others: { id: string; imageHash
   for (const o of others) {
     if (!o.imageHash) continue;
     const dist = hamming(hash, o.imageHash);
-    if (dist <= IMAGE_MAX_DISTANCE && (!best || 1 - dist / 64 > best.score)) {
+    if (dist <= dedupConfig.imageMaxDistance && (!best || 1 - dist / 64 > best.score)) {
       best = { id: o.id, field: "image", score: 1 - dist / 64 };
     }
   }

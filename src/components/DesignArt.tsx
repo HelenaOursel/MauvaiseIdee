@@ -16,7 +16,7 @@ const STEP_LABEL = {
 
 const STROKE = { fin: 2.5, moyen: 4, epais: 5.5 } as const;
 
-/** Personnage fictif (en attendant le fichier Recraft) : rond coloré + icône. */
+/** Personnage : le vrai fichier Recraft s'il existe, sinon un rond coloré + icône. */
 function Character({
   icon,
   fill,
@@ -25,6 +25,7 @@ function Character({
   cy,
   r,
   dark,
+  imageSrc,
 }: {
   icon: IconName;
   fill: string;
@@ -33,7 +34,12 @@ function Character({
   cy: number;
   r: number;
   dark: boolean;
+  imageSrc?: string;
 }) {
+  if (imageSrc) {
+    const size = r * 2.3;
+    return <image href={imageSrc} x={cx - size / 2} y={cy - size / 2} width={size} height={size} preserveAspectRatio="xMidYMid meet" />;
+  }
   const [w, h, , , path] = (ICONS[icon] ?? ICONS.paw).icon;
   const scale = (r * 1.06) / Math.max(w, h);
   const d = Array.isArray(path) ? path.join(" ") : path;
@@ -57,6 +63,7 @@ function Combo({
   illus,
   text,
   dark,
+  imageSrc,
 }: {
   icon: IconName;
   accent: string;
@@ -64,9 +71,12 @@ function Combo({
   illus?: IllustrationStyle;
   text: string;
   dark: boolean;
+  imageSrc?: string;
 }) {
   const layout = typo.layout === "badge" || typo.layout === "arc" ? "ligne" : typo.layout;
-  const char = (cy: number, r: number) => <Character icon={icon} fill={accent} style={illus} cx={100} cy={cy} r={r} dark={dark} />;
+  const char = (cy: number, r: number) => (
+    <Character icon={icon} fill={accent} style={illus} cx={100} cy={cy} r={r} dark={dark} imageSrc={imageSrc} />
+  );
   if (typo.comboPlacement === "autour") {
     return (
       <>
@@ -101,6 +111,7 @@ export function Composition({
   text,
   typo,
   illus,
+  imageSrc,
   className = "",
 }: {
   kind: DesignKind;
@@ -109,15 +120,17 @@ export function Composition({
   text: string;
   typo?: TypoStyle;
   illus?: IllustrationStyle;
+  /** Fichier Recraft réel, servi par /api/images. */
+  imageSrc?: string;
   className?: string;
 }) {
   const bg = kind === "illustration" ? { className: "damier", dark: false } : previewBackground(typo);
   return (
     <div className={`${bg.className} relative aspect-square ${className}`}>
       <svg viewBox="0 0 200 200" className="block size-full" role="img" aria-label={text || "Illustration"}>
-        {kind === "illustration" && <Character icon={icon} fill={accent} style={illus} cx={100} cy={98} r={64} dark={false} />}
+        {kind === "illustration" && <Character icon={icon} fill={accent} style={illus} cx={100} cy={98} r={64} dark={false} imageSrc={imageSrc} />}
         {kind === "typo" && typo && <TypoGraphic style={typo} text={text} box={{ x: 14, y: 14, w: 172, h: 172 }} />}
-        {kind === "combo" && typo && <Combo icon={icon} accent={accent} typo={typo} illus={illus} text={text} dark={bg.dark} />}
+        {kind === "combo" && typo && <Combo icon={icon} accent={accent} typo={typo} illus={illus} text={text} dark={bg.dark} imageSrc={imageSrc} />}
       </svg>
     </div>
   );
@@ -159,7 +172,20 @@ export function DesignArt({ design, slogan, className = "" }: { design: Design; 
 
   return (
     <div className={`relative ${className}`}>
-      <Composition kind={design.kind} icon={design.icon} accent={design.accent} text={text} typo={typo} illus={illus} />
+      <Composition
+        kind={design.kind}
+        icon={design.icon}
+        accent={design.accent}
+        text={text}
+        typo={typo}
+        illus={illus}
+        imageSrc={design.imageFile ? `/api/images/${design.imageFile}` : undefined}
+      />
+      {design.live && (
+        <span className="absolute bottom-2 left-2 rounded-md border-2 border-charbon bg-sauge px-1.5 text-[11px] font-bold">
+          Recraft{design.creditsUsed ? ` · ${design.creditsUsed} u.` : ""}
+        </span>
+      )}
       {design.version > 1 && (
         <span className="absolute right-2 top-2 rounded-md border-2 border-charbon bg-white px-1.5 text-[11px] font-bold">
           v{design.version}

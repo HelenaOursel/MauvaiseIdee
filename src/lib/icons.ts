@@ -3,6 +3,13 @@
 
 import {
   faArrowRight,
+  faBroom,
+  faDatabase,
+  faDownload,
+  faFlask,
+  faGear,
+  faUpload,
+  faBolt,
   faBoxesStacked,
   faBug,
   faCaretDown,
@@ -53,6 +60,13 @@ import {
 export const ICONS = {
   // Interface
   "arrow-right": faArrowRight,
+  broom: faBroom,
+  database: faDatabase,
+  download: faDownload,
+  flask: faFlask,
+  gear: faGear,
+  upload: faUpload,
+  bolt: faBolt,
   "boxes-stacked": faBoxesStacked,
   "caret-down": faCaretDown,
   "caret-up": faCaretUp,

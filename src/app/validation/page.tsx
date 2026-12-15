@@ -122,6 +122,15 @@ function ReviewCard({ design: d }: { design: Design }) {
           ))}
         </div>
 
+        {d.status === "a_valider" && d.autoNote && d.autoNote !== "Validation automatique désactivée" && (
+          <p className="mb-3 flex items-start gap-1.5 rounded-lg bg-creme px-2.5 py-1.5 text-xs text-encre-douce">
+            <Icon name="wand" className="mt-0.5 text-[10px]" />
+            <span>
+              <strong className="text-charbon">Pas validé automatiquement.</strong> {d.autoNote}
+            </span>
+          </p>
+        )}
+
         {hasSlogan(d.kind) && (
           <>
             <label className="mb-1 block text-xs font-semibold text-encre-douce" htmlFor={`slogan-${d.id}`}>
@@ -296,7 +305,7 @@ function StatusPill({ design: d }: { design: Design }) {
     a_valider: isQaComplete(d)
       ? { label: "Prêt à valider", cls: "bg-sauge" }
       : { label: "Contrôles à revoir", cls: "bg-jaune" },
-    valide: { label: "Validé", cls: "bg-sauge" },
+    valide: { label: d.autoValidated ? "Validé automatiquement" : "Validé", cls: "bg-sauge" },
     rejete: { label: "Rejeté", cls: "bg-corail" },
   } as const;
   const s = map[d.status];
