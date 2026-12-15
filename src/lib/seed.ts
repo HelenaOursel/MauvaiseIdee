@@ -5,6 +5,7 @@ import { randomHash } from "./dedup";
 import { DEFAULT_SETTINGS } from "./settings";
 import { DEFAULT_CHANNEL_PRODUCTS, DEFAULT_PRODUCTS } from "./products";
 import { DEFAULT_TRENDS } from "./trends";
+import { DEFAULT_CHANNEL_CONFIGS } from "./channels";
 import type { Account, CheckId, DailyClicks, Design, Order, ProductType, Publication, State } from "./types";
 
 // Générateur pseudo-aléatoire déterministe : la démo est identique à chaque réinitialisation.
@@ -336,6 +337,7 @@ export function buildSeed(): State {
     settings: DEFAULT_SETTINGS,
     products: DEFAULT_PRODUCTS,
     trends: DEFAULT_TRENDS,
+    channelConfigs: DEFAULT_CHANNEL_CONFIGS,
     channelProducts: DEFAULT_CHANNEL_PRODUCTS,
     textStyles: DEFAULT_TEXT_STYLES,
     illustrationStyles: DEFAULT_ILLUSTRATION_STYLES,

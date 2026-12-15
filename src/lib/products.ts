@@ -92,7 +92,7 @@ export const DEFAULT_PRODUCTS: ProductConfig[] = [
   },
 ];
 
-/** Canaux qui reçoivent des produits : Printify fabrique, Etsy vend, les réseaux font la promotion. */
+/** Canaux qui utilisent les supports Printify : Printify fabrique, Etsy vend, les réseaux font la promotion. */
 export const PRODUCT_CHANNELS: ChannelId[] = ["printify", "etsy", "pinterest", "instagram"];
 
 export const DEFAULT_CHANNEL_PRODUCTS: Partial<Record<ChannelId, string[]>> = {
@@ -112,13 +112,4 @@ export function productMissing(p: ProductConfig): string[] {
   return m;
 }
 
-/** Supports réellement envoyés sur un canal : activés et cochés pour ce canal (Etsy : seulement ceux fabriqués par Printify). */
-export function productsFor(
-  channel: ChannelId,
-  products: ProductConfig[],
-  channelProducts: Partial<Record<ChannelId, string[]>>,
-): ProductConfig[] {
-  const ids = new Set(channelProducts[channel] ?? []);
-  const printify = new Set(channelProducts.printify ?? []);
-  return products.filter((p) => p.enabled && ids.has(p.id) && (channel === "printify" || printify.has(p.id)));
-}
+export { printifySupportsFor as productsFor } from "./channels";

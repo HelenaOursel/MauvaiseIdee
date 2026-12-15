@@ -1,3 +1,4 @@
+import { CHANNEL_CATALOG } from "./channels";
 import type { Account, ChannelInfo, CheckId, Collection, ProductType } from "./types";
 
 export function daysUntil(iso?: string): number | null {
@@ -45,13 +46,8 @@ export const BRAND_COLORS: { name: string; hex: string }[] = [
   { name: "Sauge", hex: BRAND.sauge },
 ];
 
-export const CHANNELS: ChannelInfo[] = [
-  { id: "printify", name: "Printify", role: "Production", connected: true, note: "Crée les produits et les maquettes" },
-  { id: "etsy", name: "Etsy", role: "Vente", connected: true, note: "Exige le produit Printify d'abord" },
-  { id: "pinterest", name: "Pinterest", role: "Social", connected: true, note: "Épingles automatiques" },
-  { id: "instagram", name: "Instagram", role: "Social", connected: false, note: "Publication préparée, envoi manuel" },
-  { id: "tiktok", name: "TikTok", role: "Social", connected: false, note: "Audit requis : visibilité privée seulement" },
-];
+/** Tous les canaux connus (activés ou non) : voir src/lib/channels.ts. */
+export const CHANNELS: ChannelInfo[] = CHANNEL_CATALOG;
 
 export const CHECKS: { id: CheckId; label: string; auto: boolean }[] = [
   { id: "fichier", label: "Fichier valide", auto: true },

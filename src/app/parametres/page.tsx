@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ImagesInfo } from "@/app/api/images/route";
 import { Icon } from "@/components/Icon";
 import { Button, Card, PageHeader, Switch } from "@/components/ui";
+import { enabledChannels } from "@/lib/channels";
 import { CHANNELS, CHECKS, COLLECTIONS } from "@/lib/data";
 import { similarity } from "@/lib/dedup";
 import type { IconName } from "@/lib/icons";
@@ -15,7 +16,6 @@ import type { ChannelId, DesignKind, ImageFormat, Settings } from "@/lib/types";
 
 const selectCls = "rounded-lg border-2 border-charbon bg-white px-2.5 py-1.5 text-sm";
 const numberCls = "w-24 rounded-lg border-2 border-charbon bg-white px-2.5 py-1.5 text-sm tabular-nums";
-const AUTO_CHANNELS: ChannelId[] = ["printify", "etsy", "pinterest", "instagram"];
 
 const units = (n: number) => `${n.toLocaleString("fr-FR")} unités (${(n / 1000).toLocaleString("fr-FR", { style: "currency", currency: "USD" })})`;
 const megas = (b: number) => `${(b / 1024 / 1024).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo`;
@@ -313,7 +313,7 @@ export default function ParametresPage() {
               </Row>
 
               <Row label="Publier automatiquement sur" hint="Juste après la validation automatique. Etsy attend le produit Printify.">
-                {AUTO_CHANNELS.map((c) => (
+                {enabledChannels(store.channelConfigs).filter((c) => c.id !== "tiktok").map(({ id: c }) => (
                   <Check
                     key={c}
                     checked={av.autoPublish.includes(c)}

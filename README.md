@@ -35,7 +35,7 @@ Puis ouvrir http://localhost:3000.
 |---|---|
 | Atelier | Lancer un lot : type de design, collection, nombre, type de texte, styles d'illustration et typographique, idées imposées ; prompts IA visibles |
 | Validation | Contrôles qualité (fichier, résolution, transparence, orthographe, doublons…), valider, régénérer ou rejeter |
-| Canaux | Diffusion : statut de chaque design validé par canal. Supports : objets imprimés (configurés depuis le catalogue Printify) et choix des supports par canal |
+| Canaux | Vue d'ensemble : statut de chaque design validé par canal, activation de nouveaux canaux. Une page par canal (`/canaux/printify`, `/canaux/etsy`…) avec sa propre configuration |
 | Tendances | Veille Google Trends quotidienne : thèmes en hausse ou en baisse, recherches qui explosent, suggestions, idées envoyées à l'Atelier |
 | Statistiques | Chiffre d'affaires, marge nette estimée, commandes, ventes par support, clics, performance par design |
 | Styles | Bibliothèques prédéfinies : types de texte (consignes IA), styles d'illustration (Recraft), styles typographiques (aperçu en direct) |
@@ -60,6 +60,19 @@ Logique dans `src/lib/dedup.ts`.
 - **Image** : l'empreinte perceptuelle de l'image générée est comparée au catalogue. Une image trop proche d'une existante est régénérée automatiquement (2 tentatives), puis bloquée.
 - **Exception** : un doublon n'est accepté que sur demande explicite, via « Générer quand même » dans l'Atelier ou « Autoriser ce doublon » en Validation.
 - Les seuils (ressemblance des textes, tolérance des images, nombre de régénérations) se règlent dans Paramètres.
+
+## Canaux
+
+Chaque canal a sa page, dont la configuration dépend de son type :
+
+| Type | Canaux | Configuration |
+|---|---|---|
+| Fabricant | Printify | Boutique reliée, options de publication, supports d'impression (catalogue Printify, fournisseur, couleurs, tailles, prix) |
+| Boutique | Etsy | Supports mis en vente, modèle de fiche (titre, description, 13 mots-clés, section) |
+| Marketplace qui fabrique | Amazon Merch, Spreadshirt, Redbubble | Catalogue propre (produits, prix, redevance), modèle de fiche ; envoi manuel faute d'API publique de dépôt |
+| Réseau social | Pinterest, Instagram, TikTok | Supports mis en avant, modèle de légende, hashtags, format, rythme de publication |
+
+Les modèles utilisent les variables `{titre}`, `{slogan}`, `{personnage}`, `{support}`, `{collection}` et `{marque}`. La configuration des canaux est dans `src/lib/channels.ts`.
 
 ## Veille des tendances
 

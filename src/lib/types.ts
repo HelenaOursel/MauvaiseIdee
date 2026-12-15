@@ -19,7 +19,16 @@ export type CheckId =
   | "protege"
   | "charte";
 
-export type ChannelId = "printify" | "etsy" | "pinterest" | "instagram" | "tiktok";
+export type ChannelId = "printify" | "etsy" | "amazon" | "spreadshirt" | "redbubble" | "pinterest" | "instagram" | "tiktok";
+
+/**
+ * Type de canal, qui détermine sa configuration :
+ * - fabricant : imprime et expédie (Printify) ;
+ * - boutique : vend des produits fabriqués par le fabricant (Etsy) ;
+ * - marketplace : fabrique et vend avec son propre catalogue (Amazon Merch, Spreadshirt, Redbubble) ;
+ * - social : fait la promotion (Pinterest, Instagram, TikTok).
+ */
+export type ChannelKind = "fabricant" | "boutique" | "marketplace" | "social";
 export type PublicationStatus = "non_prevu" | "a_faire" | "en_cours" | "publie" | "erreur";
 export type ProductType = string; // nom du support (« T-shirt », « Mug »…)
 export type ImageFormat = "vector" | "raster";
@@ -106,9 +115,50 @@ export interface DailyClicks {
 export interface ChannelInfo {
   id: ChannelId;
   name: string;
-  role: "Production" | "Vente" | "Social";
-  connected: boolean;
+  kind: ChannelKind;
+  role: string; // libellé court : « Production », « Vente »…
   note: string;
+  description: string;
+  publishMode: "api" | "manuel"; // manuel : pas d'API publique de dépôt, dossier préparé à envoyer soi-même
+  limits?: { title?: number; tags?: number; tagLength?: number; description?: number; brand?: number; bullet?: number };
+}
+
+/** Modèle de fiche produit ; variables : {titre} {slogan} {personnage} {support} {collection} {marque}. */
+export interface ListingTemplate {
+  title: string;
+  description: string;
+  tags: string[];
+  section?: string; // Etsy : section de la boutique
+  brand?: string; // Amazon Merch : nom de marque
+  bullets?: string[]; // Amazon Merch : points clés
+}
+
+/** Produit du catalogue propre à une marketplace (elle fabrique elle-même). */
+export interface PodProduct {
+  id: string;
+  name: string;
+  enabled: boolean;
+  price: number; // prix de vente (€)
+  royalty: number; // ce que tu touches par vente (€), selon le barème de la plateforme
+}
+
+export interface SocialTemplate {
+  caption: string;
+  hashtags: string[];
+  board?: string; // Pinterest : tableau
+  format: "2:3" | "4:5" | "1:1" | "9:16";
+  perWeek: number;
+  time: string; // heure de publication, « 18:30 »
+  privacy?: "public" | "prive"; // TikTok
+}
+
+export interface ChannelConfig {
+  enabled: boolean;
+  listing?: ListingTemplate; // boutique, marketplace
+  podProducts?: PodProduct[]; // marketplace
+  marketplaceVisible?: boolean; // Spreadshirt : aussi sur la marketplace, pas seulement dans ta boutique
+  post?: SocialTemplate; // social
+  printify?: { publishToStore: boolean; hideUntilReady: boolean }; // fabricant
 }
 
 export type ServiceId =
@@ -292,6 +342,7 @@ export interface State {
   settings: Settings;
   products: ProductConfig[];
   trends: TrendSettings;
+  channelConfigs: Record<ChannelId, ChannelConfig>;
   /** Supports envoyés sur chaque canal (ids de ProductConfig). */
   channelProducts: Partial<Record<ChannelId, string[]>>;
   /** Mode auquel appartiennent les données ci-dessous. */

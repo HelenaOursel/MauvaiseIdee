@@ -30,12 +30,14 @@ import {
 } from "./styles";
 import type { StatusResponse } from "@/app/api/status/route";
 import { allChecks, buildAccounts, buildSeed } from "./seed";
-import { DEFAULT_CHANNEL_PRODUCTS, DEFAULT_PRODUCTS, productsFor } from "./products";
+import { DEFAULT_CHANNEL_PRODUCTS, DEFAULT_PRODUCTS } from "./products";
 import { DEFAULT_TRENDS, mockReport } from "./trends";
+import { channelInfo, dependsOnPrintify, enabledChannels, mergeChannelConfigs, supportNamesFor } from "./channels";
 import { DEFAULT_SETTINGS, MANUAL_CHECKS, autoValidationIssue, mergeSettings } from "./settings";
 import type {
   Account,
   Batch,
+  ChannelConfig,
   DataSet,
   ChannelId,
   Design,
@@ -109,6 +111,7 @@ interface Actions {
   toggleChannelProduct: (channel: ChannelId, productId: string) => void;
   restoreDefaultProducts: () => void;
   updateTrends: (patch: Partial<TrendSettings>) => void;
+  updateChannelConfig: (id: ChannelId, patch: Partial<ChannelConfig>) => void;
   /** Lance la veille Google Trends maintenant (mode réel ; consomme des recherches SerpApi). */
   runTrends: () => Promise<void>;
 }
@@ -119,8 +122,6 @@ interface TrendsInfo {
   trendsRunning: boolean;
   trendsError: string | null;
 }
-
-const VALIDATION_CHANNELS: ChannelId[] = ["printify", "etsy", "pinterest", "instagram"];
 
 /** Passe un design en « validé » et prépare ses publications. */
 function withValidation(s: State, id: string, auto = false): State {
@@ -143,8 +144,8 @@ function withValidation(s: State, id: string, auto = false): State {
       ? publications.map((p) => (p.designId === id && p.channel === channel ? { ...p, status, updatedAt: nowIso() } : p))
       : [...publications, { designId: id, channel, status, updatedAt: nowIso() }];
   };
-  VALIDATION_CHANNELS.forEach((c) => set(c, "a_faire"));
-  set("tiktok", "non_prevu");
+  // Une publication à faire par canal activé ; TikTok reste à la main (visibilité privée tant que l'app n'est pas auditée).
+  enabledChannels(s.channelConfigs).forEach((c) => set(c.id, c.id === "tiktok" ? "non_prevu" : "a_faire"));
   return { ...s, designs, publications };
 }
 
@@ -372,6 +373,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ? [...seeded.accounts, ...buildAccounts().filter((a) => !seeded.accounts.some((x) => x.id === a.id))]
         : buildAccounts(),
       trends: { ...DEFAULT_TRENDS, ...seeded.trends },
+      channelConfigs: mergeChannelConfigs(seeded.channelConfigs),
       textStyles: seeded.textStyles ?? DEFAULT_TEXT_STYLES,
       illustrationStyles: migrateIllustrationStyles(seeded.illustrationStyles),
       typoStyles: seeded.typoStyles ?? DEFAULT_TYPO_STYLES,
@@ -667,16 +669,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const actions = useMemo<Actions>(() => {
     /** Publie sur les canaux choisis dans Paramètres, juste après une validation automatique. */
     const autoPublish = (ids: string[]) => {
-      const channels = state?.settings.autoValidation.autoPublish ?? [];
+      const channels = (state?.settings.autoValidation.autoPublish ?? []).filter((c) => state?.channelConfigs[c]?.enabled);
       ids.forEach((id, i) => {
         channels.forEach((c) => {
-          if (c === "etsy") {
+          if (dependsOnPrintify(c)) {
             // Etsy passe par Printify : on attend que le produit Printify soit publié.
             later(i * 400 + 4000, () => {
               const printed = stateRef.current?.publications.some(
                 (p) => p.designId === id && p.channel === "printify" && p.status === "publie",
               );
-              if (printed) publish(id, "etsy");
+              if (printed) publish(id, c);
             });
           } else {
             later(i * 400 + 300, () => publish(id, c));
@@ -692,10 +694,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const demo = state?.settings.demoMode ?? true;
       // Supports envoyés sur ce canal, compatibles avec le type du design.
       const kind = state?.designs.find((d) => d.id === designId)?.kind;
-      const supports =
-        state && channel !== "tiktok"
-          ? productsFor(channel, state.products, state.channelProducts).filter((p) => !kind || p.kinds.includes(kind))
-          : [];
+      const supports = state ? supportNamesFor(channel, state, kind) : [];
+      const manual = channelInfo(channel).publishMode === "manuel";
       later(rand(1200, 2200), () => {
         if (channel !== "tiktok" && !supports.length) {
           setPublication(designId, channel, {
@@ -711,7 +711,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             error:
               channel === "printify"
                 ? "Publication réelle pas encore branchée : choisis le support, le fournisseur et les prix Printify"
-                : "Publication réelle pas encore branchée pour ce canal",
+                : manual
+                  ? "Envoi manuel : le dossier prêt à téléverser (fichier, titre, mots-clés) n'est pas encore généré"
+                  : "Publication réelle pas encore branchée pour ce canal",
             updatedAt: nowIso(),
           });
           return;
@@ -731,6 +733,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           pinterest: "Image refusée : ratio 2:3 attendu",
           instagram: "Jeton d'accès expiré",
           tiktok: "Quota de publication atteint",
+          amazon: "Fichier refusé : 4500 × 5400 px attendus",
+          spreadshirt: "Design en cours de vérification par Spreadshirt",
+          redbubble: "Mots-clés refusés : trop génériques",
         };
         setPublication(
           designId,
@@ -740,7 +745,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             : {
                 status: "publie",
                 updatedAt: nowIso(),
-                note: channel === "tiktok" ? "Visibilité privée (app non auditée)" : supports.map((p) => p.name).join(", "),
+                note:
+                  channel === "tiktok"
+                    ? "Visibilité privée (app non auditée)"
+                    : `${manual ? "Dossier envoyé · " : ""}${supports.join(", ")}`,
               },
         );
       });
@@ -881,7 +889,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!state) return;
         const ready = state.publications.filter((p) => {
           if (p.channel !== channel || !["a_faire", "erreur"].includes(p.status)) return false;
-          if (channel !== "etsy") return true;
+          if (!dependsOnPrintify(channel)) return true;
           return state.publications.some(
             (q) => q.designId === p.designId && q.channel === "printify" && q.status === "publie",
           );
@@ -1023,6 +1031,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           return { ...s, channelProducts: next };
         }),
 
+      updateChannelConfig: (id, patch) =>
+        setState((s) => (s ? { ...s, channelConfigs: { ...s.channelConfigs, [id]: { ...s.channelConfigs[id], ...patch } } } : s)),
+
       updateTrends: (patch) => setState((s) => (s ? { ...s, trends: { ...s.trends, ...patch } } : s)),
 
       runTrends,
@@ -1054,6 +1065,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             settings,
             products: imported.products ?? DEFAULT_PRODUCTS,
             trends: { ...DEFAULT_TRENDS, ...imported.trends },
+            channelConfigs: mergeChannelConfigs(imported.channelConfigs),
             channelProducts: imported.channelProducts ?? DEFAULT_CHANNEL_PRODUCTS,
           }),
         );
@@ -1067,7 +1079,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return <div className="grid min-h-screen place-items-center font-display text-xl">Chargement…</div>;
   }
 
-  const accounts = state.settings.demoMode ? state.accounts : state.accounts.map(realView);
+  // Comptes des canaux désactivés masqués ; en mode réel, les comptes simulés apparaissent non branchés.
+  const visible = state.accounts.filter((a) => !(a.id in state.channelConfigs) || state.channelConfigs[a.id as ChannelId].enabled);
+  const accounts = state.settings.demoMode ? visible : visible.map(realView);
   const trendsInfo: TrendsInfo = {
     trendReport: state.settings.demoMode ? demoTrendReport : (serverTrends?.report ?? null),
     trendsRunning,
