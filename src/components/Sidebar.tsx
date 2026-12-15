@@ -1,0 +1,75 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { needsAttention } from "@/lib/data";
+import { useStore } from "@/lib/store";
+
+export function Sidebar() {
+  const pathname = usePathname();
+  const { designs, publications, accounts, resetDemo } = useStore();
+
+  const toValidate = designs.filter((d) => d.status === "a_valider").length;
+  const generating = designs.filter((d) => d.status === "generation").length;
+  const errors = publications.filter((p) => p.status === "erreur").length;
+  const accountIssues = accounts.filter(needsAttention).length;
+
+  const nav = [
+    { href: "/atelier", label: "Atelier", icon: "✏️", badge: generating ? `${generating} en cours` : undefined },
+    { href: "/validation", label: "Validation", icon: "✅", badge: toValidate ? String(toValidate) : undefined },
+    { href: "/canaux", label: "Canaux", icon: "📦", badge: errors ? `${errors} erreur${errors > 1 ? "s" : ""}` : undefined, alert: errors > 0 },
+    { href: "/stats", label: "Statistiques", icon: "📈" },
+    { href: "/comptes", label: "Comptes", icon: "🔑", badge: accountIssues ? `${accountIssues} à revoir` : undefined, alert: accountIssues > 0 },
+  ];
+
+  return (
+    <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col border-r-2 border-charbon bg-creme px-4 py-6">
+      <Link href="/atelier" className="mb-8 block rounded-2xl border-2 border-charbon bg-charbon px-4 py-3 text-creme shadow-dur">
+        <span className="block font-display text-xl font-extrabold leading-none tracking-tight">MAUVAISE IDÉE</span>
+        <span className="mt-1 block text-xs font-semibold tracking-[0.3em] text-jaune">STUDIO</span>
+      </Link>
+
+      <nav className="flex flex-col gap-1.5">
+        {nav.map((item) => {
+          const active = pathname.startsWith(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex items-center gap-3 rounded-xl border-2 px-3 py-2.5 font-semibold transition ${
+                active ? "border-charbon bg-white shadow-dur-sm" : "border-transparent hover:bg-white/60"
+              }`}
+            >
+              <span aria-hidden>{item.icon}</span>
+              <span className="flex-1">{item.label}</span>
+              {item.badge && (
+                <span
+                  className={`rounded-full border-2 border-charbon px-2 text-xs font-bold tabular-nums ${
+                    item.alert ? "bg-corail" : "bg-jaune"
+                  }`}
+                >
+                  {item.badge}
+                </span>
+              )}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="mt-auto space-y-3 text-xs text-encre-douce">
+        <p className="rounded-xl border-2 border-dashed border-charbon/30 p-3 leading-relaxed">
+          <strong className="text-charbon">Mode démo.</strong> Données et générations fictives, gardées dans ce
+          navigateur.
+        </p>
+        <button
+          onClick={() => {
+            if (confirm("Réinitialiser toutes les données de démonstration ?")) resetDemo();
+          }}
+          className="underline decoration-dotted underline-offset-2 hover:text-charbon"
+        >
+          Réinitialiser la démo
+        </button>
+      </div>
+    </aside>
+  );
+}

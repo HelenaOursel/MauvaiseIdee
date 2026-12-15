@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  --color-charbon: #202020;
+  --color-creme: #f5f0e7;
+  --color-jaune: #f5c451;
+  --color-corail: #ef725e;
+  --color-sauge: #83a78c;
+  --color-encre-douce: #5c5650;
+
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  --shadow-dur: 4px 4px 0 #202020;
+  --shadow-dur-sm: 2px 2px 0 #202020;
+}
+
+html,
+body {
+  background: var(--color-creme);
+  color: var(--color-charbon);
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+/* Damier : signale un fond transparent derrière les illustrations. */
+.damier {
+  background-color: #fbf8f2;
+  background-image:
+    linear-gradient(45deg, #ece5d8 25%, transparent 25%),
+    linear-gradient(-45deg, #ece5d8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ece5d8 75%),
+    linear-gradient(-45deg, transparent 75%, #ece5d8 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+@keyframes pulse-doux {
+  50% {
+    opacity: 0.55;
+  }
+}
+.pulse-doux {
+  animation: pulse-doux 1.4s ease-in-out infinite;
+}
