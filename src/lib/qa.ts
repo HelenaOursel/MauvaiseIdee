@@ -1,3 +1,4 @@
+import { checksFor } from "./styles";
 import type { CheckId, Design } from "./types";
 
 /** Contrôle orthotypographique simple du slogan (règles françaises de base). */
@@ -11,8 +12,9 @@ export function sloganIssue(slogan: string): string | null {
   return null;
 }
 
-export const isQaComplete = (d: Design) => Object.values(d.qa).every(Boolean);
+/** Seuls les contrôles pertinents pour le type de design comptent. */
+export const isQaComplete = (d: Design) => checksFor(d.kind).every((c) => d.qa[c]);
 
 export function failedChecks(d: Design): CheckId[] {
-  return (Object.keys(d.qa) as CheckId[]).filter((k) => !d.qa[k]);
+  return checksFor(d.kind).filter((c) => !d.qa[c]);
 }

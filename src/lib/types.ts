@@ -3,7 +3,10 @@
 import type { IconName } from "./icons";
 
 export type DesignStatus = "generation" | "a_valider" | "valide" | "rejete";
-export type GenerationStep = "concept" | "image" | "detourage";
+export type GenerationStep = "concept" | "image" | "detourage" | "composition";
+
+/** Ce que contient le design : dessin + slogan, dessin seul, ou slogan seul mis en forme. */
+export type DesignKind = "combo" | "illustration" | "typo";
 
 export type CheckId =
   | "fichier"
@@ -31,8 +34,12 @@ export interface Design {
   id: string; // MIS-001
   collectionId: string;
   batchId: string;
-  character: string;
-  slogan: string;
+  kind: DesignKind;
+  character: string; // vide pour un slogan typographique
+  slogan: string; // vide pour un dessin seul
+  textStyleId?: string;
+  illustrationStyleId?: string;
+  typoStyleId?: string;
   icon: IconName; // aperçu fictif en attendant l'illustration Recraft
   accent: string;
   status: DesignStatus;
@@ -53,8 +60,11 @@ export interface Batch {
   createdAt: string;
   collectionId: string;
   count: number;
+  kind: DesignKind;
   ideas: string[];
-  styleId: string;
+  textStyleId?: string;
+  illustrationStyleId?: string;
+  typoStyleId?: string;
   format: ImageFormat;
   removeBackground: boolean;
   forcedIdeas?: string[]; // idées imposées gardées malgré un doublon (demande explicite)
@@ -123,7 +133,57 @@ export interface Account {
   note?: string;
 }
 
+// ---- Bibliothèque de styles prédéfinis ----
+
+/** Consignes données à l'IA texte pour écrire les slogans. */
+export interface TextStyle {
+  id: string;
+  name: string;
+  description: string;
+  tone: string;
+  instructions: string;
+  maxWords: number;
+  examples: string[];
+}
+
+/** Style d'illustration envoyé à Recraft. */
+export interface IllustrationStyle {
+  id: string;
+  name: string;
+  description: string;
+  recraftBase: "custom" | "vector_illustration" | "digital_illustration" | "icon";
+  recraftStyleId?: string; // identifiant du style personnalisé créé chez Recraft
+  prompt: string;
+  palette: string[];
+  stroke: "fin" | "moyen" | "epais";
+}
+
+export type TypoFont = "anton" | "shrikhand" | "caveat" | "fraunces" | "bricolage";
+export type TypoLayout = "hierarchie" | "empile" | "badge" | "ligne" | "arc";
+export type TypoOrnament = "aucun" | "etoiles" | "soulignement" | "guillemets";
+/** Place du slogan par rapport au dessin (designs « dessin + slogan »). */
+export type ComboPlacement = "dessous" | "dessus" | "autour";
+
+/** Mise en forme typographique du slogan (composée par l'application, pas par l'IA image). */
+export interface TypoStyle {
+  id: string;
+  name: string;
+  description: string;
+  font: TypoFont; // police principale
+  secondaryFont: TypoFont; // police de la chute (mise en page « hiérarchie »)
+  layout: TypoLayout;
+  uppercase: boolean;
+  ink: string; // couleur principale du texte
+  accent: string; // mot fort, ornements
+  background: "clair" | "fonce"; // support prévu (T-shirt clair ou foncé)
+  comboPlacement: ComboPlacement; // avec un dessin : texte dessous, dessus, ou en arc autour
+  ornament: TypoOrnament;
+}
+
 export interface State {
+  textStyles: TextStyle[];
+  illustrationStyles: IllustrationStyle[];
+  typoStyles: TypoStyle[];
   accounts: Account[];
   designs: Design[];
   batches: Batch[];

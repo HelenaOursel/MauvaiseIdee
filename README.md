@@ -17,11 +17,22 @@ Puis ouvrir http://localhost:3000.
 
 | Page | Rôle |
 |---|---|
-| Atelier | Lancer un lot : collection, nombre de designs, idées imposées, style et format Recraft |
+| Atelier | Lancer un lot : type de design, collection, nombre, type de texte, styles d'illustration et typographique, idées imposées ; prompts IA visibles |
 | Validation | Contrôles qualité (fichier, résolution, transparence, orthographe, doublons…), valider, régénérer ou rejeter |
 | Canaux | Statut de chaque design validé sur Printify, Etsy, Pinterest, Instagram et TikTok |
 | Statistiques | Chiffre d'affaires, marge nette estimée, commandes, ventes par support, clics, performance par design |
+| Styles | Bibliothèques prédéfinies : types de texte (consignes IA), styles d'illustration (Recraft), styles typographiques (aperçu en direct) |
 | Comptes | Clés d'API et autorisations des services, expiration et consommation |
+
+## Types de design
+
+| Type | Création | Fichier envoyé à Printify |
+|---|---|---|
+| Dessin + slogan | IA texte (concept et slogan), Recraft (dessin), composition typographique par l'application | 1 fichier : dessin et texte fusionnés |
+| Dessin seul | IA texte (concept), Recraft (dessin) | 1 fichier : dessin |
+| Slogan typographique | IA texte (slogan), composition typographique par l'application, sans Recraft | 1 fichier : texte vectorisé |
+
+Le slogan n'est jamais dessiné par l'IA image : l'application le compose avec de vraies polices (`src/components/TypoArt.tsx`), ce qui évite toute faute dans le visuel. Mises en page disponibles : hiérarchie (accroche, mot fort, chute), lignes empilées, badge, ligne centrée, arc. Avec un dessin, le texte se place dessous, dessus ou en arc autour.
 
 ## Anti-doublon
 

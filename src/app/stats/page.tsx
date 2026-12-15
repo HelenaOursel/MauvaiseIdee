@@ -7,6 +7,7 @@ import { Button, Card, PageHeader, Tabs, euros } from "@/components/ui";
 import { PRODUCTS } from "@/lib/data";
 import { dayKey, daysAgo } from "@/lib/seed";
 import { useStore } from "@/lib/store";
+import { designTitle } from "@/lib/styles";
 import type { Order, ProductType } from "@/lib/types";
 
 type Period = "7" | "30" | "90";
@@ -207,7 +208,7 @@ export default function StatsPage() {
                 <td className="px-6 py-2.5">
                   <Icon name={p.design.icon} className="mr-2 w-4 text-encre-douce" />
                   <span className="mr-2 text-xs font-bold text-encre-douce">{p.design.id}</span>
-                  <span className="font-semibold">{p.design.character}</span>
+                  <span className="font-semibold">{designTitle(p.design)}</span>
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums">{p.count}</td>
                 <td className="px-3 py-2.5 text-right tabular-nums">{euros(p.revenue)}</td>

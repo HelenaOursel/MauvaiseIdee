@@ -17,16 +17,41 @@ import {
   type Concept,
 } from "./dedup";
 import { sloganIssue } from "./qa";
+import {
+  DEFAULT_ILLUSTRATION_STYLES,
+  DEFAULT_TEXT_STYLES,
+  DEFAULT_TYPO_STYLES,
+  DEMO_SLOGANS,
+  hasDrawing,
+  hasSlogan,
+  stepsFor,
+} from "./styles";
 import { allChecks, buildAccounts, buildSeed } from "./seed";
-import type { Account, Batch, ChannelId, Design, ImageFormat, Publication, ServiceId, State } from "./types";
+import type {
+  Account,
+  Batch,
+  ChannelId,
+  Design,
+  DesignKind,
+  IllustrationStyle,
+  ImageFormat,
+  Publication,
+  ServiceId,
+  State,
+  TextStyle,
+  TypoStyle,
+} from "./types";
 
-const STORAGE_KEY = "mis-demo-state-v2";
+const STORAGE_KEY = "mis-demo-state-v3";
 
 export interface LaunchOptions {
   collectionId: string;
+  kind: DesignKind;
   count: number;
   ideas: string[];
-  styleId: string;
+  textStyleId?: string;
+  illustrationStyleId?: string;
+  typoStyleId?: string;
   format: ImageFormat;
   removeBackground: boolean;
   /** Idées imposées à générer même si elles ressemblent à un design existant (demande explicite). */
@@ -48,6 +73,12 @@ interface Actions {
   testAccount: (id: ServiceId) => void;
   connectAccount: (id: ServiceId, secret?: string) => void;
   disconnectAccount: (id: ServiceId) => void;
+  saveTextStyle: (s: TextStyle) => void;
+  deleteTextStyle: (id: string) => void;
+  saveIllustrationStyle: (s: IllustrationStyle) => void;
+  deleteIllustrationStyle: (id: string) => void;
+  saveTypoStyle: (s: TypoStyle) => void;
+  deleteTypoStyle: (id: string) => void;
   resetDemo: () => void;
 }
 
@@ -61,12 +92,24 @@ function nextDesignNumber(designs: Design[]): number {
   return designs.reduce((m, d) => Math.max(m, Number(d.id.slice(4)) || 0), 0) + 1;
 }
 
-/** « Paresseux en télétravail — Connexion lente, comme moi. » → personnage + slogan. */
-function parseIdea(line: string): { character: string; slogan: string } {
-  const parts = line.split(/\s+[—–|-]\s+/);
-  if (parts.length >= 2) return { character: parts[0].trim(), slogan: parts.slice(1).join(" - ").trim() };
-  return { character: line.trim(), slogan: "Slogan à écrire" };
+/**
+ * Idée imposée → concept, selon le type de design :
+ * - dessin + slogan : « Paresseux en télétravail — Connexion lente, comme moi. »
+ * - dessin seul : « Paresseux en télétravail »
+ * - slogan typographique : la ligne entière est le slogan.
+ */
+export function parseIdea(line: string, kind: DesignKind = "combo"): { character: string; slogan: string } {
+  const t = line.trim();
+  if (kind === "typo") return { character: "", slogan: t };
+  const parts = t.split(/\s+[—–|-]\s+/);
+  const character = parts[0].trim();
+  if (kind === "illustration") return { character, slogan: "" };
+  if (parts.length >= 2) return { character, slogan: parts.slice(1).join(" - ").trim() };
+  return { character, slogan: "Slogan à écrire" };
 }
+
+const upsert = <T extends { id: string }>(list: T[], item: T) =>
+  list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
 
 /** Contrôles anti-doublon d'un design face à tout le catalogue (rejetés compris). */
 function dedupResult(d: Design, all: Design[]) {
@@ -83,11 +126,13 @@ function dedupResult(d: Design, all: Design[]) {
 
 /** Termine une génération fictive : calcule les contrôles automatiques. */
 function finalize(d: Design, all: Design[], batch?: Batch): Design {
-  const issue = sloganIssue(d.slogan);
+  const drawing = hasDrawing(d.kind);
+  const issue = hasSlogan(d.kind) ? sloganIssue(d.slogan) : null;
   const dd = dedupResult(d, all);
-  const resolutionOk = Math.random() > 0.1;
+  // Contrôles d'image seulement s'il y a un dessin ; la typographie est vectorielle et composée par l'application.
+  const resolutionOk = !drawing || Math.random() > 0.1;
   const coupeOk = Math.random() > 0.08;
-  const transparenceOk = d.format === "vector" || (batch?.removeBackground ?? true);
+  const transparenceOk = !drawing || d.format === "vector" || (batch?.removeBackground ?? true);
   const qaNotes: Design["qaNotes"] = {};
   if (issue) qaNotes.orthographe = issue;
   Object.assign(qaNotes, dd.notes);
@@ -134,13 +179,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     const seeded = loaded ?? buildSeed();
     // Les sauvegardes antérieures à la page Comptes n'ont pas de comptes : on les ajoute.
-    const base: State = { ...seeded, accounts: seeded.accounts ?? buildAccounts() };
+    const base: State = {
+      ...seeded,
+      accounts: seeded.accounts ?? buildAccounts(),
+      textStyles: seeded.textStyles ?? DEFAULT_TEXT_STYLES,
+      illustrationStyles: seeded.illustrationStyles ?? DEFAULT_ILLUSTRATION_STYLES,
+      typoStyles: seeded.typoStyles ?? DEFAULT_TYPO_STYLES,
+    };
     // Ce qui était en cours lors d'un rechargement est terminé immédiatement.
     const designs = base.designs
       .map((d) => (d.icon ? d : { ...d, icon: animalIcon(d.character) }))
       .map((d) =>
       d.status === "generation"
-        ? finalize({ ...d, imageHash: d.imageHash ?? randomHash() }, base.designs, base.batches.find((b) => b.id === d.batchId))
+        ? finalize(
+            { ...d, imageHash: hasDrawing(d.kind) ? (d.imageHash ?? randomHash()) : undefined },
+            base.designs,
+            base.batches.find((b) => b.id === d.batchId),
+          )
         : d,
     );
     const publications = base.publications.map((p) =>
@@ -164,16 +219,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   /**
-   * Simule les étapes Recraft : concept → image → détourage → contrôle anti-doublon → à valider.
+   * Simule la génération selon le type de design :
+   * - IA texte (concept / slogan), puis Recraft (image, détourage) s'il y a un dessin,
+   * - mise en forme typographique s'il y a un slogan, puis contrôle anti-doublon → à valider.
    * Une image trop proche d'une existante est régénérée automatiquement (IMAGE_MAX_RETRIES fois),
    * sauf si le doublon a été explicitement autorisé.
    */
   const simulateGeneration = useCallback(
-    (ids: string[]) => {
+    (items: { id: string; kind: DesignKind }[]) => {
       const finish = (id: string, attempt: number) => {
         const s = stateRef.current;
         const d = s?.designs.find((x) => x.id === id);
         if (!s || !d || d.status !== "generation") return;
+        if (!hasDrawing(d.kind)) {
+          // Slogan seul : aucun appel Recraft, pas d'empreinte d'image.
+          patchDesign(id, (x, st) => finalize(x, st.designs, st.batches.find((b) => b.id === x.batchId)));
+          return;
+        }
         const others = s.designs.filter((o) => o.id !== id);
         const hash = mockImageHash(others);
         const hit = d.duplicateAllowed ? null : findImageDuplicate(hash, others);
@@ -191,11 +253,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           finalize({ ...x, imageHash: hash }, st.designs, st.batches.find((b) => b.id === x.batchId)),
         );
       };
-      ids.forEach((id, i) => {
+      items.forEach(({ id, kind }, i) => {
         const start = i * 700;
-        later(start + rand(900, 1400), () => patchDesign(id, (d) => ({ ...d, step: "image" })));
-        later(start + rand(2600, 3400), () => patchDesign(id, (d) => ({ ...d, step: "detourage" })));
-        later(start + rand(3900, 4600), () => finish(id, 0));
+        const steps = stepsFor(kind);
+        steps.slice(1).forEach((step, k) =>
+          later(start + (k + 1) * 1300 + rand(-200, 200), () => patchDesign(id, (d) => ({ ...d, step }))),
+        );
+        later(start + steps.length * 1300 + rand(0, 400), () => finish(id, 0));
       });
     },
     [later, patchDesign],
@@ -265,7 +329,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
         for (const line of o.ideas.map((l) => l.trim()).filter(Boolean)) {
           if (chosen.length >= o.count) break;
-          const c = parseIdea(line);
+          const c = parseIdea(line, o.kind);
           const hit = findConceptDuplicate(c, against());
           if (hit && !forced.has(line)) {
             skipped.push({ label: line, reason: describeHit(hit) });
@@ -273,10 +337,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }
           chosen.push({ ...c, forced: !!hit });
         }
-        const pool = [
+        // Démo : réserve de concepts à la place des réponses de l'IA texte.
+        const characters = [
           ...CONCEPT_POOL.filter((c) => c.collectionId === o.collectionId),
           ...CONCEPT_POOL.filter((c) => c.collectionId !== o.collectionId),
         ];
+        const slogans = [
+          ...(DEMO_SLOGANS[o.textStyleId ?? ""] ?? []),
+          ...Object.entries(DEMO_SLOGANS)
+            .filter(([k]) => k !== o.textStyleId)
+            .flatMap(([, v]) => v),
+        ];
+        const pool: Concept[] =
+          o.kind === "typo"
+            ? slogans.map((slogan) => ({ character: "", slogan }))
+            : o.kind === "illustration"
+              ? characters.map((c) => ({ character: c.character, slogan: "" }))
+              : characters;
         for (const c of pool) {
           if (chosen.length >= o.count) break;
           if (!findConceptDuplicate(c, against())) chosen.push(c);
@@ -290,16 +367,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
 
         let n = nextDesignNumber(state.designs);
+        const illus = state.illustrationStyles.find((x) => x.id === o.illustrationStyleId);
+        const palette = illus?.palette.length ? illus.palette : ACCENTS;
         const created: Design[] = chosen.map((c) => {
           const num = n++;
           return {
             id: `MIS-${String(num).padStart(3, "0")}`,
             collectionId: o.collectionId,
             batchId,
+            kind: o.kind,
+            textStyleId: hasSlogan(o.kind) ? o.textStyleId : undefined,
+            illustrationStyleId: hasDrawing(o.kind) ? o.illustrationStyleId : undefined,
+            typoStyleId: hasSlogan(o.kind) ? o.typoStyleId : undefined,
             character: c.character,
             slogan: c.slogan,
-            icon: animalIcon(c.character),
-            accent: ACCENTS[num % ACCENTS.length],
+            icon: o.kind === "typo" ? "font" : animalIcon(c.character),
+            accent: palette[num % palette.length],
             status: "generation",
             step: "concept",
             version: 1,
@@ -312,7 +395,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         });
         const batch: Batch = { id: batchId, createdAt: nowIso(), ...o, skipped };
         setState((s) => (s ? { ...s, designs: [...s.designs, ...created], batches: [...s.batches, batch] } : s));
-        simulateGeneration(created.map((d) => d.id));
+        simulateGeneration(created.map((d) => ({ id: d.id, kind: d.kind })));
         return batchId;
       },
 
@@ -352,6 +435,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       restore: (id) => patchDesign(id, (d) => ({ ...d, status: "a_valider", rejectReason: undefined })),
 
       regenerate: (id) => {
+        const kind = state?.designs.find((d) => d.id === id)?.kind ?? "combo";
         patchDesign(id, (d) => ({
           ...d,
           status: "generation",
@@ -360,7 +444,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           rejectReason: undefined,
           generationNote: undefined,
         }));
-        simulateGeneration([id]);
+        simulateGeneration([{ id, kind }]);
       },
 
       publish,
@@ -403,6 +487,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       disconnectAccount: (id) =>
         patchAccount(id, { status: "deconnecte", secretHint: undefined, expiresAt: undefined, lastCheckOk: undefined }),
+
+      saveTextStyle: (st) => setState((s) => (s ? { ...s, textStyles: upsert(s.textStyles, st) } : s)),
+      deleteTextStyle: (id) =>
+        setState((s) => (s && s.textStyles.length > 1 ? { ...s, textStyles: s.textStyles.filter((x) => x.id !== id) } : s)),
+      saveIllustrationStyle: (st) =>
+        setState((s) => (s ? { ...s, illustrationStyles: upsert(s.illustrationStyles, st) } : s)),
+      deleteIllustrationStyle: (id) =>
+        setState((s) =>
+          s && s.illustrationStyles.length > 1
+            ? { ...s, illustrationStyles: s.illustrationStyles.filter((x) => x.id !== id) }
+            : s,
+        ),
+      saveTypoStyle: (st) => setState((s) => (s ? { ...s, typoStyles: upsert(s.typoStyles, st) } : s)),
+      deleteTypoStyle: (id) =>
+        setState((s) => (s && s.typoStyles.length > 1 ? { ...s, typoStyles: s.typoStyles.filter((x) => x.id !== id) } : s)),
 
       resetDemo: () => {
         timers.current.forEach((t) => window.clearTimeout(t));

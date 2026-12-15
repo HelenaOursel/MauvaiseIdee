@@ -1,16 +1,142 @@
-import { ICONS } from "@/lib/icons";
-import type { Design } from "@/lib/types";
+"use client";
 
-const STEP_LABEL = { concept: "Concept & prompt…", image: "Génération Recraft…", detourage: "Détourage…" } as const;
+import { BRAND } from "@/lib/data";
+import { ICONS, type IconName } from "@/lib/icons";
+import { useStore } from "@/lib/store";
+import { stepsFor } from "@/lib/styles";
+import type { Design, DesignKind, IllustrationStyle, TypoStyle } from "@/lib/types";
+import { ArcAround, TypoGraphic, previewBackground } from "./TypoArt";
+
+const STEP_LABEL = {
+  concept: "IA texte : concept et slogan…",
+  image: "Génération Recraft…",
+  detourage: "Détourage…",
+  composition: "Mise en forme typographique…",
+} as const;
+
+const STROKE = { fin: 2.5, moyen: 4, epais: 5.5 } as const;
+
+/** Personnage fictif (en attendant le fichier Recraft) : rond coloré + icône. */
+function Character({
+  icon,
+  fill,
+  style,
+  cx,
+  cy,
+  r,
+  dark,
+}: {
+  icon: IconName;
+  fill: string;
+  style?: IllustrationStyle;
+  cx: number;
+  cy: number;
+  r: number;
+  dark: boolean;
+}) {
+  const [w, h, , , path] = (ICONS[icon] ?? ICONS.paw).icon;
+  const scale = (r * 1.06) / Math.max(w, h);
+  const d = Array.isArray(path) ? path.join(" ") : path;
+  const line = dark ? BRAND.creme : BRAND.charbon;
+  const iconFill = fill.toLowerCase() === BRAND.charbon.toLowerCase() ? BRAND.creme : BRAND.charbon;
+  return (
+    <>
+      <circle cx={cx} cy={cy} r={r} fill={fill} stroke={line} strokeWidth={STROKE[style?.stroke ?? "epais"]} />
+      <g transform={`translate(${cx - (w * scale) / 2} ${cy - (h * scale) / 2}) scale(${scale})`}>
+        <path d={d} fill={iconFill} />
+      </g>
+    </>
+  );
+}
+
+/** Dessin + slogan, selon le placement défini par le style typographique. */
+function Combo({
+  icon,
+  accent,
+  typo,
+  illus,
+  text,
+  dark,
+}: {
+  icon: IconName;
+  accent: string;
+  typo: TypoStyle;
+  illus?: IllustrationStyle;
+  text: string;
+  dark: boolean;
+}) {
+  const layout = typo.layout === "badge" || typo.layout === "arc" ? "ligne" : typo.layout;
+  const char = (cy: number, r: number) => <Character icon={icon} fill={accent} style={illus} cx={100} cy={cy} r={r} dark={dark} />;
+  if (typo.comboPlacement === "autour") {
+    return (
+      <>
+        {char(100, 46)}
+        <ArcAround style={typo} text={text} cx={100} cy={100} r={60} />
+      </>
+    );
+  }
+  if (typo.comboPlacement === "dessus") {
+    return (
+      <>
+        <TypoGraphic style={typo} text={text} box={{ x: 12, y: 8, w: 176, h: 68 }} layout={layout} />
+        {char(136, 46)}
+      </>
+    );
+  }
+  return (
+    <>
+      {char(66, 46)}
+      <TypoGraphic style={typo} text={text} box={{ x: 12, y: 124, w: 176, h: 68 }} layout={layout} />
+    </>
+  );
+}
 
 /**
- * Aperçu fictif d'une illustration (remplacé par le vrai fichier Recraft plus tard).
- * Le damier rappelle que le fichier maître est sur fond transparent.
+ * Composition pure (sans magasin de données) : sert à l'aperçu des designs et à l'éditeur de styles.
  */
-export function DesignArt({ design, className = "" }: { design: Design; className?: string }) {
+export function Composition({
+  kind,
+  icon,
+  accent,
+  text,
+  typo,
+  illus,
+  className = "",
+}: {
+  kind: DesignKind;
+  icon: IconName;
+  accent: string;
+  text: string;
+  typo?: TypoStyle;
+  illus?: IllustrationStyle;
+  className?: string;
+}) {
+  const bg = kind === "illustration" ? { className: "damier", dark: false } : previewBackground(typo);
+  return (
+    <div className={`${bg.className} relative aspect-square ${className}`}>
+      <svg viewBox="0 0 200 200" className="block size-full" role="img" aria-label={text || "Illustration"}>
+        {kind === "illustration" && <Character icon={icon} fill={accent} style={illus} cx={100} cy={98} r={64} dark={false} />}
+        {kind === "typo" && typo && <TypoGraphic style={typo} text={text} box={{ x: 14, y: 14, w: 172, h: 172 }} />}
+        {kind === "combo" && typo && <Combo icon={icon} accent={accent} typo={typo} illus={illus} text={text} dark={bg.dark} />}
+      </svg>
+    </div>
+  );
+}
+
+/**
+ * Aperçu d'un design selon son type : dessin seul, slogan typographique, ou les deux.
+ * C'est exactement ce visuel, fusionné en un seul fichier, qui part chez Printify.
+ * `slogan` permet un aperçu en direct pendant la saisie.
+ */
+export function DesignArt({ design, slogan, className = "" }: { design: Design; slogan?: string; className?: string }) {
+  const { illustrationStyles, typoStyles } = useStore();
+  const typo = typoStyles.find((t) => t.id === design.typoStyleId) ?? typoStyles[0];
+  const illus = illustrationStyles.find((s) => s.id === design.illustrationStyleId);
+  const text = slogan ?? design.slogan;
+
   if (design.status === "generation") {
-    const steps = ["concept", "image", "detourage"] as const;
-    const current = steps.indexOf(design.step ?? "concept");
+    const steps = stepsFor(design.kind);
+    const current = Math.max(0, steps.indexOf(design.step ?? "concept"));
     return (
       <div className={`damier relative grid aspect-square place-items-center ${className}`}>
         <div className="flex flex-col items-center gap-3 px-4 text-center">
@@ -21,12 +147,9 @@ export function DesignArt({ design, className = "" }: { design: Design; classNam
               {design.generationNote}
             </p>
           )}
-          <div className="flex gap-1.5" aria-label={`Étape ${current + 1} sur 3`}>
+          <div className="flex gap-1.5" aria-label={`Étape ${current + 1} sur ${steps.length}`}>
             {steps.map((s, i) => (
-              <span
-                key={s}
-                className={`h-1.5 w-8 rounded-full ${i <= current ? "bg-charbon" : "bg-charbon/15"}`}
-              />
+              <span key={s} className={`h-1.5 w-7 rounded-full ${i <= current ? "bg-charbon" : "bg-charbon/15"}`} />
             ))}
           </div>
         </div>
@@ -34,19 +157,9 @@ export function DesignArt({ design, className = "" }: { design: Design; classNam
     );
   }
 
-  const [w, h, , , path] = (ICONS[design.icon] ?? ICONS.paw).icon;
-  const scale = 66 / Math.max(w, h);
-  const d = Array.isArray(path) ? path.join(" ") : path;
-
   return (
-    <div className={`damier relative aspect-square ${className}`}>
-      <svg viewBox="0 0 200 200" className="block size-full" role="img" aria-label={`Illustration : ${design.character}`}>
-        <ellipse cx="100" cy="176" rx="46" ry="7" fill="#202020" opacity="0.12" />
-        <circle cx="100" cy="98" r="62" fill={design.accent} stroke="#202020" strokeWidth="5" />
-        <g transform={`translate(${100 - (w * scale) / 2} ${98 - (h * scale) / 2}) scale(${scale})`}>
-          <path d={d} fill="#202020" />
-        </g>
-      </svg>
+    <div className={`relative ${className}`}>
+      <Composition kind={design.kind} icon={design.icon} accent={design.accent} text={text} typo={typo} illus={illus} />
       {design.version > 1 && (
         <span className="absolute right-2 top-2 rounded-md border-2 border-charbon bg-white px-1.5 text-[11px] font-bold">
           v{design.version}

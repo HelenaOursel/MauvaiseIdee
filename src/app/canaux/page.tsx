@@ -7,6 +7,7 @@ import { Button, Card, PageHeader, Tabs, dateCourte } from "@/components/ui";
 import type { IconName } from "@/lib/icons";
 import { CHANNELS } from "@/lib/data";
 import { useStore } from "@/lib/store";
+import { designTitle } from "@/lib/styles";
 import type { Account, ChannelId, ChannelInfo, Design, Publication } from "@/lib/types";
 
 type Filter = "tous" | "a_traiter" | "erreurs";
@@ -180,7 +181,9 @@ function Row({
           </span>
           <div className="min-w-0">
             <p className="text-[11px] font-bold tracking-wide text-encre-douce">{d.id}</p>
-            <p className="max-w-56 truncate font-semibold">{d.character}</p>
+            <p className="max-w-56 truncate font-semibold" title={designTitle(d)}>
+              {designTitle(d)}
+            </p>
           </div>
         </div>
       </td>

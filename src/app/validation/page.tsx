@@ -8,6 +8,7 @@ import { Button, Card, PageHeader, Tabs, dateCourte } from "@/components/ui";
 import { CHECKS, collectionName } from "@/lib/data";
 import { isQaComplete } from "@/lib/qa";
 import { useStore } from "@/lib/store";
+import { checksFor, designTitle, hasDrawing, hasSlogan, kindLabel } from "@/lib/styles";
 import type { Design } from "@/lib/types";
 
 type Tab = "a_valider" | "valide" | "rejete";
@@ -66,7 +67,16 @@ export default function ValidationPage() {
 }
 
 function ReviewCard({ design: d }: { design: Design }) {
-  const { updateSlogan, toggleManualCheck, validate, reject, restore, regenerate, allowDuplicate } = useStore();
+  const { updateSlogan, toggleManualCheck, validate, reject, restore, regenerate, allowDuplicate, textStyles, illustrationStyles, typoStyles } =
+    useStore();
+  const applicable = checksFor(d.kind);
+  const checks = CHECKS.filter((c) => applicable.includes(c.id));
+  const styleNames = [
+    kindLabel(d.kind),
+    textStyles.find((s) => s.id === d.textStyleId)?.name,
+    illustrationStyles.find((s) => s.id === d.illustrationStyleId)?.name,
+    typoStyles.find((s) => s.id === d.typoStyleId)?.name,
+  ].filter(Boolean) as string[];
   const [slogan, setSlogan] = useState(d.slogan);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
@@ -74,8 +84,8 @@ function ReviewCard({ design: d }: { design: Design }) {
   const generating = d.status === "generation";
   const editable = d.status === "a_valider";
   const ready = isQaComplete(d);
-  const autoFailed = CHECKS.filter((c) => c.auto && !d.qa[c.id]).length;
-  const isDuplicate = !d.qa.doublon_texte || !d.qa.doublon_image;
+  const autoFailed = checks.filter((c) => c.auto && !d.qa[c.id]).length;
+  const isDuplicate = !d.qa.doublon_texte || (applicable.includes("doublon_image") && !d.qa.doublon_image);
 
   const commitSlogan = () => {
     if (slogan !== d.slogan) updateSlogan(d.id, slogan);
@@ -84,12 +94,7 @@ function ReviewCard({ design: d }: { design: Design }) {
   return (
     <Card className="flex flex-col overflow-hidden">
       <div className="relative border-b-2 border-charbon">
-        <DesignArt design={d} />
-        {!generating && (
-          <p className="border-t-2 border-dashed border-charbon/20 bg-[#fbf8f2] px-4 py-2.5 text-center font-display text-lg font-extrabold leading-tight">
-            {slogan || "—"}
-          </p>
-        )}
+        <DesignArt design={d} slogan={slogan} />
         <StatusPill design={d} />
       </div>
 
@@ -99,29 +104,59 @@ function ReviewCard({ design: d }: { design: Design }) {
             <p className="text-xs font-bold tracking-wide text-encre-douce">
               {d.id} · {collectionName(d.collectionId)}
             </p>
-            <h3 className="truncate font-display text-xl font-bold">{d.character}</h3>
+            <h3 className="truncate font-display text-xl font-bold" title={designTitle(d)}>
+              {designTitle(d)}
+            </h3>
           </div>
-          <span className="shrink-0 text-xs text-encre-douce">
-            {d.format === "vector" ? "SVG" : "PNG"} · {dateCourte(d.createdAt)}
-          </span>
+          <span className="shrink-0 text-xs text-encre-douce">{dateCourte(d.createdAt)}</span>
         </div>
 
-        <label className="mb-1 block text-xs font-semibold text-encre-douce" htmlFor={`slogan-${d.id}`}>
-          Slogan
-        </label>
-        <input
-          id={`slogan-${d.id}`}
-          value={slogan}
-          disabled={!editable}
-          onChange={(e) => setSlogan(e.target.value)}
-          onBlur={commitSlogan}
-          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          className="mb-4 w-full rounded-xl border-2 border-charbon bg-white px-3 py-2 text-sm disabled:border-charbon/20 disabled:bg-creme/50"
-        />
+        <div className="mb-3 flex flex-wrap gap-1">
+          {styleNames.map((n, i) => (
+            <span
+              key={n}
+              className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${i === 0 ? "bg-charbon text-creme" : "bg-creme"}`}
+            >
+              {n}
+            </span>
+          ))}
+        </div>
+
+        {hasSlogan(d.kind) && (
+          <>
+            <label className="mb-1 block text-xs font-semibold text-encre-douce" htmlFor={`slogan-${d.id}`}>
+              Slogan <span className="font-normal">(écrit par l&apos;IA texte, modifiable)</span>
+            </label>
+            <input
+              id={`slogan-${d.id}`}
+              value={slogan}
+              disabled={!editable}
+              onChange={(e) => setSlogan(e.target.value)}
+              onBlur={commitSlogan}
+              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+              className="mb-3 w-full rounded-xl border-2 border-charbon bg-white px-3 py-2 text-sm disabled:border-charbon/20 disabled:bg-creme/50"
+            />
+          </>
+        )}
+
+        {!generating && (
+          <p className="mb-4 flex items-start gap-1.5 rounded-lg bg-creme px-2.5 py-1.5 text-xs text-encre-douce">
+            <Icon name="layer-group" className="mt-0.5 text-[10px]" />
+            <span>
+              Fichier d&apos;impression : <strong className="text-charbon">1 seul fichier</strong>{" "}
+              {d.kind === "combo"
+                ? "(dessin et texte fusionnés)"
+                : d.kind === "typo"
+                  ? "(texte vectorisé)"
+                  : "(dessin seul)"}
+              , {hasDrawing(d.kind) && d.format === "raster" ? "PNG transparent 4500 × 5400 px" : "SVG + PNG transparent 4500 × 5400 px"}
+            </span>
+          </p>
+        )}
 
         {!generating && (
           <ul className="mb-5 space-y-1.5 text-sm">
-            {CHECKS.map((c) => {
+            {checks.map((c) => {
               const ok = d.qa[c.id];
               const note = d.qaNotes[c.id];
               return (

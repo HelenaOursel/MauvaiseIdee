@@ -1,5 +1,6 @@
 import { ACCENTS, PRODUCTS, etsyFees } from "./data";
 import { animalIcon } from "./icons";
+import { DEFAULT_ILLUSTRATION_STYLES, DEFAULT_TEXT_STYLES, DEFAULT_TYPO_STYLES } from "./styles";
 import { randomHash } from "./dedup";
 import type { Account, CheckId, DailyClicks, Design, Order, ProductType, Publication, State } from "./types";
 
@@ -159,10 +160,16 @@ export function buildSeed(): State {
   const rnd = mulberry32(42);
   const now = new Date();
 
+  const pilotText = ["autoderision", "autoderision", "jeu-de-mots", "bureau", "autoderision", "bureau"];
+  const pilotTypo = ["bloc-gras", "manuscrit", "bloc-gras", "editorial", "badge-retro", "bloc-gras"];
   const designs: Design[] = PILOT.map((p, i) => ({
     id: `MIS-${String(i + 1).padStart(3, "0")}`,
     collectionId: "animaux",
     batchId: "LOT-001",
+    kind: "combo",
+    textStyleId: pilotText[i],
+    illustrationStyleId: "mis-trait-epais",
+    typoStyleId: pilotTypo[i],
     character: p.character,
     slogan: p.slogan,
     icon: animalIcon(p.character),
@@ -181,6 +188,10 @@ export function buildSeed(): State {
       id: "MIS-007",
       collectionId: "animaux",
       batchId: "LOT-002",
+      kind: "combo",
+      textStyleId: "autoderision",
+      illustrationStyleId: "mis-trait-epais",
+      typoStyleId: "manuscrit",
       character: "Escargot sportif",
       slogan: "Je suis dans les temps.",
       icon: animalIcon("Escargot"),
@@ -197,6 +208,10 @@ export function buildSeed(): State {
       id: "MIS-008",
       collectionId: "animaux",
       batchId: "LOT-002",
+      kind: "combo",
+      textStyleId: "jeu-de-mots",
+      illustrationStyleId: "mis-trait-epais",
+      typoStyleId: "bloc-gras",
       character: "Canard boudeur",
       slogan: "Ça ne casse pas trois pattes à un canard",
       icon: animalIcon("Canard"),
@@ -213,6 +228,10 @@ export function buildSeed(): State {
       id: "MIS-009",
       collectionId: "animaux",
       batchId: "LOT-002",
+      kind: "combo",
+      textStyleId: "autoderision",
+      illustrationStyleId: "mis-trait-epais",
+      typoStyleId: "badge-retro",
       character: "Lama blasé",
       slogan: "J'ai connu mieux.",
       icon: animalIcon("Lama"),
@@ -225,6 +244,24 @@ export function buildSeed(): State {
       qaNotes: {},
       imageHash: randomHash(rnd),
       rejectReason: "Trop proche d'un mème existant",
+    },
+    {
+      id: "MIS-010",
+      collectionId: "animaux",
+      batchId: "LOT-002",
+      kind: "typo",
+      textStyleId: "deux-temps",
+      typoStyleId: "hierarchie-contraste",
+      character: "",
+      slogan: "Ce n'est pas ma faute. C'est mon horoscope.",
+      icon: "font",
+      accent: ACCENTS[0],
+      status: "a_valider",
+      version: 1,
+      format: "vector",
+      createdAt: daysAgo(1).toISOString(),
+      qa: { ...allChecks(), protege: false, charte: false },
+      qaNotes: {},
     },
   );
 
@@ -284,6 +321,9 @@ export function buildSeed(): State {
   }
 
   return {
+    textStyles: DEFAULT_TEXT_STYLES,
+    illustrationStyles: DEFAULT_ILLUSTRATION_STYLES,
+    typoStyles: DEFAULT_TYPO_STYLES,
     accounts: buildAccounts(),
     designs,
     batches: [
@@ -292,8 +332,11 @@ export function buildSeed(): State {
         createdAt: daysAgo(62).toISOString(),
         collectionId: "animaux",
         count: 6,
+        kind: "combo",
         ideas: [],
-        styleId: "mis-trait-epais",
+        textStyleId: "autoderision",
+        illustrationStyleId: "mis-trait-epais",
+        typoStyleId: "bloc-gras",
         format: "vector",
         removeBackground: true,
       },
@@ -301,9 +344,12 @@ export function buildSeed(): State {
         id: "LOT-002",
         createdAt: daysAgo(1).toISOString(),
         collectionId: "animaux",
-        count: 3,
+        count: 4,
+        kind: "combo",
         ideas: [],
-        styleId: "mis-trait-epais",
+        textStyleId: "autoderision",
+        illustrationStyleId: "mis-trait-epais",
+        typoStyleId: "bloc-gras",
         format: "vector",
         removeBackground: true,
       },

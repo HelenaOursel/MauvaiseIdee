@@ -26,10 +26,21 @@ export const COLLECTIONS: Collection[] = [
   },
 ];
 
-export const RECRAFT_STYLES = [
-  { id: "mis-trait-epais", label: "MIS — Trait épais (style perso)" },
-  { id: "vector_illustration", label: "Recraft — Vector illustration" },
-  { id: "digital_illustration", label: "Recraft — Digital illustration" },
+/** Palette officielle de la marque. */
+export const BRAND = {
+  charbon: "#202020",
+  creme: "#F5F0E7",
+  jaune: "#F5C451",
+  corail: "#EF725E",
+  sauge: "#83A78C",
+} as const;
+
+export const BRAND_COLORS: { name: string; hex: string }[] = [
+  { name: "Charbon", hex: BRAND.charbon },
+  { name: "Crème", hex: BRAND.creme },
+  { name: "Jaune", hex: BRAND.jaune },
+  { name: "Corail", hex: BRAND.corail },
+  { name: "Sauge", hex: BRAND.sauge },
 ];
 
 export const CHANNELS: ChannelInfo[] = [
@@ -85,7 +96,7 @@ export function etsyFees(price: number): number {
   return Math.round((price * 0.105 + 0.48) * 100) / 100;
 }
 
-export const ACCENTS = ["#F5C451", "#EF725E", "#83A78C"];
+export const ACCENTS: string[] = [BRAND.jaune, BRAND.corail, BRAND.sauge];
 
 export const collectionName = (id: string) => COLLECTIONS.find((c) => c.id === id)?.name ?? id;
 export const channelName = (id: string) => CHANNELS.find((c) => c.id === id)?.name ?? id;
