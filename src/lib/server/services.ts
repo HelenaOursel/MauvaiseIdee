@@ -139,7 +139,9 @@ async function printify<T>(endpoint: string, init?: RequestInit): Promise<T> {
     cache: "no-store",
   });
   if (!res.ok) throw await readError(res, "Printify");
-  return res.json() as Promise<T>;
+  // Certaines actions (publication) répondent sans corps.
+  const text = await res.text();
+  return (text ? JSON.parse(text) : {}) as T;
 }
 
 export interface PrintifyShop {
@@ -149,6 +151,75 @@ export interface PrintifyShop {
 }
 
 export const printifyShops = () => printify<PrintifyShop[]>("/shops.json");
+
+// --- Création et publication de produits (écriture : uniquement sur action de l'utilisatrice) ---
+
+/** Envoie le fichier d'impression (PNG en base64) dans la médiathèque Printify. */
+export const printifyUpload = (fileName: string, contents: string) =>
+  printify<{ id: string; width: number; height: number }>("/uploads/images.json", {
+    method: "POST",
+    body: JSON.stringify({ file_name: fileName, contents }),
+  });
+
+export interface NewPrintifyProduct {
+  title: string;
+  description: string;
+  tags: string[];
+  blueprintId: number;
+  providerId: number;
+  variantIds: number[];
+  /** Prix de vente dans la devise de la boutique Printify. */
+  price: number;
+  printArea?: { width: number; height: number; position?: string };
+  visible: boolean;
+}
+
+/**
+ * Place un fichier carré dans la zone d'impression : le plus grand possible avec une petite marge,
+ * calé en haut sur une zone verticale (t-shirt, sweat), centré sinon (mug, affiche paysage…).
+ * Printify exprime l'échelle par rapport à la largeur de la zone, et x/y en fraction de la zone.
+ */
+export function placement(area?: { width: number; height: number }) {
+  if (!area) return { x: 0.5, y: 0.5, scale: 0.9 };
+  const scale = Math.min(1, area.height / area.width) * 0.92;
+  const half = (scale * area.width) / 2 / area.height;
+  const y = area.height > area.width * 1.05 ? Math.min(0.5, half + 0.04) : 0.5;
+  return { x: 0.5, y: Number(y.toFixed(4)), scale: Number(scale.toFixed(4)) };
+}
+
+export function printifyCreateProduct(shopId: number, imageId: string, p: NewPrintifyProduct) {
+  const { x, y, scale } = placement(p.printArea);
+  return printify<{ id: string }>(`/shops/${shopId}/products.json`, {
+    method: "POST",
+    body: JSON.stringify({
+      title: p.title,
+      description: p.description,
+      tags: p.tags,
+      blueprint_id: p.blueprintId,
+      print_provider_id: p.providerId,
+      visible: p.visible,
+      variants: p.variantIds.map((id) => ({ id, price: Math.max(1, Math.round(p.price * 100)), is_enabled: true })),
+      print_areas: [
+        {
+          variant_ids: p.variantIds,
+          placeholders: [{ position: p.printArea?.position ?? "front", images: [{ id: imageId, x, y, scale, angle: 0 }] }],
+        },
+      ],
+    }),
+  });
+}
+
+/** Envoie le produit vers le canal de vente relié à la boutique Printify (Etsy…). */
+export const printifyPublish = (shopId: number, productId: string) =>
+  printify<unknown>(`/shops/${shopId}/products/${productId}/publish.json`, {
+    method: "POST",
+    body: JSON.stringify({ title: true, description: true, images: true, variants: true, tags: true, keyFeatures: true, shipping_template: true }),
+  });
+
+export const printifyProduct = (shopId: number, productId: string) =>
+  printify<{ id: string; is_locked?: boolean; visible?: boolean; external?: { id?: string; handle?: string } }>(
+    `/shops/${shopId}/products/${productId}.json`,
+  );
 
 /** Date d'expiration du jeton Printify (champ exp du JWT), sans appel réseau. */
 export function printifyTokenExpiry(): string | undefined {
@@ -238,7 +309,7 @@ export interface VariantInfo {
   sizes: string[];
   variants: { id: number; color?: string; size?: string }[];
   /** Zone d'impression avant, en pixels (pour vérifier la résolution du fichier). */
-  printArea?: { width: number; height: number };
+  printArea?: { width: number; height: number; position: string };
 }
 
 export const providerVariants = (blueprintId: number, providerId: number) =>
@@ -262,7 +333,7 @@ export const providerVariants = (blueprintId: number, providerId: number) =>
       colors: [...new Set(variants.map((v) => v.color).filter((c): c is string => !!c))],
       sizes: [...new Set(variants.map((v) => v.size).filter((s): s is string => !!s))],
       variants,
-      printArea: front ? { width: front.width, height: front.height } : undefined,
+      printArea: front ? { width: front.width, height: front.height, position: front.position } : undefined,
     };
   });
 

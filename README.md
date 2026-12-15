@@ -4,7 +4,7 @@ Interface de pilotage de la marque : création des designs, validation, diffusio
 
 > **Deux modes** (page Paramètres) :
 > - **Démo** : tout est simulé (générations, publications, ventes), sans aucun appel payant.
-> - **Réel** : les dessins sont générés par l'API Recraft, et l'état des comptes Recraft et Printify est lu en direct.
+> - **Réel** : les dessins sont générés par l'API Recraft, l'état des comptes Recraft et Printify est lu en direct, et « Publier » crée les produits chez Printify puis les met en vente sur Etsy.
 >
 > Chaque mode a ses propres données : le mode réel démarre vide et les données fictives de la démo n'y apparaissent jamais. Les données sont gardées dans le navigateur (localStorage).
 
@@ -72,6 +72,17 @@ Chaque canal a sa page, dont la configuration dépend de son type :
 | Marketplace qui fabrique | Amazon Merch, Spreadshirt, Redbubble | Catalogue propre (produits, prix, redevance), modèle de fiche ; envoi manuel faute d'API publique de dépôt |
 | Réseau social | Pinterest, Instagram, TikTok | Supports mis en avant, modèle de légende, hashtags, format, rythme de publication |
 
+### Publication réelle : Printify → Etsy
+
+En mode réel, « Publier » sur Printify :
+
+1. fusionne le visuel validé (dessin, slogan ou les deux) en un PNG transparent de 4000 × 4000 px, dans le navigateur, avec les polices et le fichier Recraft intégrés (`src/lib/printfile.tsx`) ;
+2. envoie ce fichier dans la médiathèque Printify, puis crée un produit par support coché et complet (modèle, fournisseur, variantes, prix), placé dans la zone d'impression ;
+3. prend le titre, la description et les mots-clés dans le modèle de fiche Etsy (13 mots-clés de 20 caractères au plus) ;
+4. si « Publier dans la boutique reliée » est actif et que la boutique choisie est reliée à Etsy, envoie aussitôt les supports cochés pour Etsy ; l'app vérifie toutes les 20 s que la fiche est en ligne et affiche son lien.
+
+Sans boutique Etsy reliée, les produits restent chez Printify et la colonne Etsy explique quoi faire. Les autres canaux ne sont pas encore branchés en mode réel. Route serveur : `/api/printify/products`.
+
 Les modèles utilisent les variables `{titre}`, `{slogan}`, `{personnage}`, `{support}`, `{collection}` et `{marque}`. La configuration des canaux est dans `src/lib/channels.ts`.
 
 ## Veille des tendances
@@ -94,7 +105,7 @@ Next.js 16 (App Router), React 19, Tailwind CSS 4, TypeScript.
 ## Structure
 
 - `src/app/` : pages (atelier, validation, canaux, stats, styles, comptes, paramètres)
-- `src/app/api/` : routes serveur (état des comptes, génération Recraft, images stockées)
+- `src/app/api/` : routes serveur (état des comptes, génération Recraft, images stockées, catalogue et produits Printify, tendances)
 - `src/lib/server/services.ts` : appels Recraft et Printify, côté serveur uniquement
 - `src/lib/settings.ts` : paramètres par défaut et critères de validation automatique
 - `src/components/` : composants partagés (barre latérale, graphiques, aperçu des designs)
@@ -105,6 +116,6 @@ Next.js 16 (App Router), React 19, Tailwind CSS 4, TypeScript.
 ## Suite prévue
 
 1. Brancher une IA texte pour les slogans (en mode réel, ils viennent pour l'instant d'une réserve d'exemples).
-2. Créer les produits Printify : choisir le support (blueprint), le fournisseur et les prix.
-3. Relier Etsy à Printify, puis Pinterest et Instagram ; TikTok après l'audit.
+2. Relier la boutique Etsy à Printify (côté Printify), puis Pinterest et Instagram ; TikTok après l'audit.
+3. Agrandissement net (Recraft, 4 unités) des dessins PNG avant impression.
 4. Déplacer les données dans PostgreSQL.

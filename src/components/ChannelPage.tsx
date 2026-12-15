@@ -404,8 +404,14 @@ function PrintifySection({ cfg, update }: { cfg: ChannelConfig; update: (p: Part
                 </span>
               </label>
             ))}
-            {!account.shops.some((s) => s.sales_channel === "etsy") && (
+            {!account.shops.some((s) => s.sales_channel === "etsy") ? (
               <p className="pt-1 text-xs text-encre-douce">Aucune boutique Etsy reliée : ajoute-la dans Printify (Mes boutiques → Ajouter une boutique → Etsy).</p>
+            ) : (
+              account.shops.find((s) => s.id === account.selectedShopId)?.sales_channel !== "etsy" && (
+                <p className="pt-1 text-xs font-semibold text-corail">
+                  La boutique choisie n&apos;est pas reliée à Etsy : les produits y seront créés, mais pas mis en vente sur Etsy.
+                </p>
+              )
             )}
           </div>
         ) : (
@@ -419,6 +425,18 @@ function PrintifySection({ cfg, update }: { cfg: ChannelConfig; update: (p: Part
       </Section>
       <Section title="Publication des produits">
         <div className="space-y-4">
+          <div className="rounded-lg bg-creme px-3 py-2 text-sm">
+            <p className="font-semibold">Ce que fait « Publier » en mode réel</p>
+            <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-encre-douce">
+              <li>Le visuel validé est fusionné en un PNG transparent de 4000 × 4000 px (dessin, slogan ou les deux).</li>
+              <li>Un produit est créé chez Printify pour chaque support coché et complet, avec les couleurs, tailles et prix choisis.</li>
+              <li>Titre, description et mots-clés viennent du modèle de fiche Etsy.</li>
+              <li>Si l&apos;option ci-dessous est active, le produit part aussitôt sur Etsy ; l&apos;app suit sa mise en ligne.</li>
+            </ol>
+            <p className="mt-1 text-xs text-encre-douce">
+              Les prix sont envoyés tels quels, dans la devise de ta boutique Printify. Aucun frais Printify à la création : tu ne paies qu&apos;à la commande. Etsy facture environ 0,20 $ par fiche publiée.
+            </p>
+          </div>
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="font-semibold">Publier dans la boutique reliée</p>

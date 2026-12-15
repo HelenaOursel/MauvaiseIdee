@@ -94,6 +94,12 @@ export interface Publication {
   updatedAt?: string;
   error?: string;
   note?: string;
+  /** Produits créés chez Printify pour ce design, par support (id du support → id du produit Printify). */
+  printifyIds?: Record<string, string>;
+  /** Boutique Printify où ces produits ont été créés. */
+  printifyShopId?: number;
+  /** Lien vers la fiche en ligne (Etsy…), quand le canal l'a renvoyé. */
+  url?: string;
 }
 
 export interface Order {
@@ -323,7 +329,7 @@ export interface ProductConfig {
   colors: string[]; // couleurs proposées à la vente
   sizes: string[]; // tailles ou formats proposés
   variantIds: number[]; // variantes Printify correspondantes
-  printArea?: { width: number; height: number }; // zone d'impression avant, en px
+  printArea?: { width: number; height: number; position?: string }; // zone d'impression avant, en px
   price: number; // prix de vente TTC (€)
   cost: number; // coût de production estimé (€), visible dans Printify à la création du produit
   kinds: DesignKind[]; // types de design imprimables sur ce support

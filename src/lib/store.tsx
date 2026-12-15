@@ -5,7 +5,7 @@
 // pour pouvoir remplacer la simulation sans toucher aux pages.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ACCENTS, CONCEPT_POOL } from "./data";
+import { ACCENTS, CONCEPT_POOL, collectionName } from "./data";
 import { animalIcon } from "./icons";
 import {
   dedupConfig,
@@ -30,9 +30,19 @@ import {
 } from "./styles";
 import type { StatusResponse } from "@/app/api/status/route";
 import { allChecks, buildAccounts, buildSeed } from "./seed";
-import { DEFAULT_CHANNEL_PRODUCTS, DEFAULT_PRODUCTS } from "./products";
+import { DEFAULT_CHANNEL_PRODUCTS, DEFAULT_PRODUCTS, productMissing } from "./products";
 import { DEFAULT_TRENDS, mockReport } from "./trends";
-import { channelInfo, dependsOnPrintify, enabledChannels, mergeChannelConfigs, supportNamesFor } from "./channels";
+import {
+  DEFAULT_CHANNEL_CONFIGS,
+  channelInfo,
+  dependsOnPrintify,
+  enabledChannels,
+  fillTemplate,
+  mergeChannelConfigs,
+  printifySupportsFor,
+  supportNamesFor,
+} from "./channels";
+import type { CreateResult, ProductState } from "@/app/api/printify/products/route";
 import { DEFAULT_SETTINGS, MANUAL_CHECKS, autoValidationIssue, mergeSettings } from "./settings";
 import type {
   Account,
@@ -664,6 +674,57 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     void runTrends();
   }, [demoMode, autoDaily, serverTrends, runTrends]);
 
+  // Mode réel : suit la mise en ligne sur Etsy des produits envoyés par Printify (toutes les 20 s).
+  const pendingEtsyKey =
+    state && !demoMode
+      ? state.publications
+          .filter((p) => p.channel === "etsy" && p.status === "en_cours" && p.printifyIds && p.printifyShopId)
+          .map((p) => `${p.designId}:${p.updatedAt}`)
+          .join("|")
+      : "";
+  useEffect(() => {
+    if (!pendingEtsyKey) return;
+    const check = async () => {
+      const pending = (stateRef.current?.publications ?? []).filter(
+        (p) => p.channel === "etsy" && p.status === "en_cours" && p.printifyIds && p.printifyShopId,
+      );
+      for (const p of pending) {
+        try {
+          const ids = Object.values(p.printifyIds!);
+          const res = await fetch(`/api/printify/products?shop=${p.printifyShopId}&ids=${ids.join(",")}`);
+          const data = (await res.json()) as { products?: ProductState[] };
+          if (!res.ok || !data.products?.length) continue;
+          const online = data.products.filter((x) => x.externalId);
+          if (online.length === data.products.length) {
+            const first = online[0];
+            const url = first.handle?.startsWith("http") ? first.handle : `https://www.etsy.com/listing/${first.externalId}`;
+            setPublication(p.designId, "etsy", {
+              status: "publie",
+              error: undefined,
+              note: `En ligne sur Etsy : ${online.length} fiche${online.length > 1 ? "s" : ""}`,
+              url,
+              updatedAt: nowIso(),
+            });
+          } else if (
+            data.products.some((x) => !x.externalId && !x.locked && !x.error) &&
+            Date.now() - new Date(p.updatedAt ?? 0).getTime() > 10 * 60 * 1000
+          ) {
+            setPublication(p.designId, "etsy", {
+              status: "erreur",
+              error: "Etsy n'a pas confirmé la mise en ligne après 10 min : regarde le produit dans Printify (Mes produits)",
+              updatedAt: nowIso(),
+            });
+          }
+        } catch {
+          // réseau indisponible : nouvel essai au prochain passage
+        }
+      }
+    };
+    void check();
+    const timer = setInterval(check, 20000);
+    return () => clearInterval(timer);
+  }, [pendingEtsyKey, setPublication]);
+
   const demoTrendReport = useMemo(() => (state ? mockReport(state.trends) : null), [state?.trends]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const actions = useMemo<Actions>(() => {
@@ -673,13 +734,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ids.forEach((id, i) => {
         channels.forEach((c) => {
           if (dependsOnPrintify(c)) {
-            // Etsy passe par Printify : on attend que le produit Printify soit publié.
-            later(i * 400 + 4000, () => {
-              const printed = stateRef.current?.publications.some(
-                (p) => p.designId === id && p.channel === "printify" && p.status === "publie",
-              );
-              if (printed) publish(id, c);
-            });
+            // Etsy passe par Printify : on attend que le produit Printify soit créé (jusqu'à 3 min en mode réel).
+            const wait = (tries: number) =>
+              later(tries === 0 ? i * 400 + 4000 : 5000, () => {
+                const pubs = stateRef.current?.publications ?? [];
+                const pp = pubs.find((p) => p.designId === id && p.channel === "printify");
+                const own = pubs.find((p) => p.designId === id && p.channel === c);
+                if (own && ["en_cours", "publie"].includes(own.status)) return; // déjà envoyé avec Printify
+                if (pp?.status === "publie") publish(id, c);
+                else if (pp?.status === "en_cours" && tries < 36) wait(tries + 1);
+              });
+            wait(0);
           } else {
             later(i * 400 + 300, () => publish(id, c));
           }
@@ -687,6 +752,159 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
     };
     autoPublishRef.current = autoPublish;
+
+    const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+    /** Boutique Printify choisie dans Comptes, ou un message d'erreur. */
+    const printifyShop = () => {
+      const acc = stateRef.current?.accounts.find((a) => a.id === "printify");
+      if (!acc?.live || acc.status !== "connecte") return { error: "Printify n'est pas connecté : voir Comptes" } as const;
+      const shop = acc.shops?.find((x) => x.id === acc.selectedShopId);
+      if (!shop) return { error: "Choisis une boutique Printify dans Comptes" } as const;
+      return { shop } as const;
+    };
+
+    const NOT_ETSY = (title: string) =>
+      `La boutique Printify « ${title} » n'est pas reliée à Etsy : dans Printify, Mes boutiques → Ajouter une boutique → Etsy, puis choisis-la dans Comptes`;
+
+    /** Mode réel : fichier d'impression → un produit Printify par support → envoi à Etsy si prévu. */
+    const createOnPrintify = async (designId: string) => {
+      const s = stateRef.current;
+      const fail = (error: string) => setPublication(designId, "printify", { status: "erreur", error, note: undefined, updatedAt: nowIso() });
+      const design = s?.designs.find((d) => d.id === designId);
+      if (!s || !design) return fail("Design introuvable");
+      const sh = printifyShop();
+      if (!("shop" in sh)) return fail(sh.error ?? "Boutique Printify introuvable");
+      const shop = sh.shop!;
+
+      const supports = printifySupportsFor("printify", s.products, s.channelProducts).filter((p) => p.kinds.includes(design.kind));
+      const ready = supports.filter((p) => !productMissing(p).length);
+      const incomplete = supports.filter((p) => productMissing(p).length);
+      if (!ready.length) {
+        return fail(
+          supports.length
+            ? `Supports à compléter dans Canaux → Printify : ${incomplete.map((p) => `${p.name} (${productMissing(p).join(", ")})`).join(" ; ")}`
+            : "Aucun support Printify pour ce type de design : voir Canaux → Printify",
+        );
+      }
+
+      setPublication(designId, "printify", { status: "en_cours", note: "Préparation du fichier d'impression…", updatedAt: nowIso() });
+      let file: { base64: string; warning?: string };
+      try {
+        const { buildPrintFile } = await import("./printfile");
+        const typo = s.typoStyles.find((t) => t.id === design.typoStyleId) ?? s.typoStyles[0];
+        const illus = s.illustrationStyles.find((x) => x.id === design.illustrationStyleId);
+        file = await buildPrintFile(design, typo, illus);
+      } catch (e) {
+        return fail(`Fichier d'impression : ${errorText(e)}`);
+      }
+
+      const etsyCfg = s.channelConfigs.etsy;
+      const etsyOn = !!etsyCfg?.enabled && shop.sales_channel === "etsy";
+      const etsySupports = new Set(printifySupportsFor("etsy", s.products, s.channelProducts).map((p) => p.id));
+      const opts = s.channelConfigs.printify?.printify ?? { publishToStore: true, hideUntilReady: false };
+      const tpl = etsyCfg?.listing ?? DEFAULT_CHANNEL_CONFIGS.etsy.listing!;
+      const collection = collectionName(design.collectionId);
+      const items = ready.map((p) => {
+        const fill = (t: string) => fillTemplate(t, design, { support: p.name, collection });
+        return {
+          supportId: p.id,
+          title: fill(tpl.title).slice(0, 140),
+          description: fill(tpl.description),
+          // Etsy : 13 mots-clés de 20 caractères au plus.
+          tags: tpl.tags.map(fill).map((t) => t.trim()).filter((t) => t && t.length <= 20).slice(0, 13),
+          blueprintId: p.blueprintId!,
+          providerId: p.providerId!,
+          variantIds: p.variantIds,
+          price: p.price,
+          printArea: p.printArea,
+          visible: !opts.hideUntilReady,
+          publish: etsySupports.has(p.id),
+        };
+      });
+
+      setPublication(designId, "printify", { status: "en_cours", note: `Création chez Printify : ${ready.map((p) => p.name).join(", ")}…`, updatedAt: nowIso() });
+      try {
+        const res = await fetch("/api/printify/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "create", shopId: shop.id, designId, image: file.base64, items, publish: opts.publishToStore && etsyOn }),
+        });
+        const data = (await res.json()) as { error?: string; results?: CreateResult[] };
+        if (!res.ok || !data.results) return fail(data.error ?? `Erreur Printify (${res.status})`);
+        const name = (id: string) => ready.find((p) => p.id === id)?.name ?? id;
+        const created = data.results.filter((r) => r.productId);
+        const errors = data.results.filter((r) => r.error);
+        if (!created.length) return fail(errors.map((r) => `${name(r.supportId)} : ${r.error}`).join(" ; "));
+        const notes = [
+          `${created.length} produit${created.length > 1 ? "s" : ""} créé${created.length > 1 ? "s" : ""} : ${created.map((r) => name(r.supportId)).join(", ")}`,
+          incomplete.length ? `non créés (à compléter) : ${incomplete.map((p) => p.name).join(", ")}` : "",
+          errors.length ? `erreurs : ${errors.map((r) => `${name(r.supportId)} : ${r.error}`).join(" ; ")}` : "",
+          file.warning ?? "",
+        ].filter(Boolean);
+        setPublication(designId, "printify", {
+          status: "publie",
+          error: undefined,
+          note: notes.join(" · "),
+          printifyIds: Object.fromEntries(created.map((r) => [r.supportId, r.productId!])),
+          printifyShopId: shop.id,
+          updatedAt: nowIso(),
+        });
+        const sent = created.filter((r) => r.published);
+        if (sent.length) {
+          setPublication(designId, "etsy", {
+            status: "en_cours",
+            error: undefined,
+            note: `Envoi à Etsy via Printify : ${sent.map((r) => name(r.supportId)).join(", ")}`,
+            printifyIds: Object.fromEntries(sent.map((r) => [r.supportId, r.productId!])),
+            printifyShopId: shop.id,
+            updatedAt: nowIso(),
+          });
+        }
+      } catch (e) {
+        fail(errorText(e));
+      }
+    };
+
+    /** Mode réel : envoie à Etsy les produits déjà créés chez Printify. */
+    const sendToEtsy = async (designId: string) => {
+      const s = stateRef.current;
+      const fail = (error: string) => setPublication(designId, "etsy", { status: "erreur", error, note: undefined, updatedAt: nowIso() });
+      if (!s) return;
+      const pp = s.publications.find((p) => p.designId === designId && p.channel === "printify");
+      if (pp?.status !== "publie" || !pp.printifyIds || !pp.printifyShopId) return fail("Crée d'abord les produits chez Printify");
+      const acc = s.accounts.find((a) => a.id === "printify");
+      const shop = acc?.shops?.find((x) => x.id === pp.printifyShopId);
+      if (!acc?.live || acc.status !== "connecte") return fail("Printify n'est pas connecté : voir Comptes");
+      if (!shop) return fail("La boutique Printify de ces produits n'existe plus");
+      if (shop.sales_channel !== "etsy") return fail(NOT_ETSY(shop.title));
+      const etsySupports = new Set(printifySupportsFor("etsy", s.products, s.channelProducts).map((p) => p.id));
+      const ids = Object.entries(pp.printifyIds).filter(([sid]) => etsySupports.has(sid));
+      if (!ids.length) return fail("Aucun des produits Printify de ce design n'est coché pour Etsy : voir Canaux → Etsy");
+      const name = (sid: string) => s.products.find((p) => p.id === sid)?.name ?? sid;
+      try {
+        const res = await fetch("/api/printify/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "publish", shopId: shop.id, productIds: ids.map(([, id]) => id) }),
+        });
+        const data = (await res.json()) as { error?: string; results?: { productId: string; ok: boolean; error?: string }[] };
+        if (!res.ok || !data.results) return fail(data.error ?? `Erreur Printify (${res.status})`);
+        const ok = ids.filter(([, id]) => data.results!.some((r) => r.productId === id && r.ok));
+        const ko = data.results.filter((r) => !r.ok);
+        if (!ok.length) return fail(ko.map((r) => r.error).join(" ; "));
+        setPublication(designId, "etsy", {
+          status: "en_cours",
+          error: undefined,
+          note: `Envoi à Etsy via Printify : ${ok.map(([sid]) => name(sid)).join(", ")}${ko.length ? ` · ${ko.length} refusé(s)` : ""}`,
+          printifyIds: Object.fromEntries(ok),
+          printifyShopId: shop.id,
+          updatedAt: nowIso(),
+        });
+      } catch (e) {
+        fail(errorText(e));
+      }
+    };
 
     const publish = (designId: string, channel: ChannelId) => {
       setPublication(designId, channel, { status: "en_cours", error: undefined, note: undefined, updatedAt: nowIso() });
@@ -705,12 +923,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           });
           return;
         }
+        if (!demo && channel === "printify") {
+          void createOnPrintify(designId);
+          return;
+        }
+        if (!demo && channel === "etsy") {
+          void sendToEtsy(designId);
+          return;
+        }
         if (!demo) {
           setPublication(designId, channel, {
             status: "erreur",
             error:
               channel === "printify"
-                ? "Publication réelle pas encore branchée : choisis le support, le fournisseur et les prix Printify"
+                ? "Publication Printify impossible"
                 : manual
                   ? "Envoi manuel : le dossier prêt à téléverser (fichier, titre, mots-clés) n'est pas encore généré"
                   : "Publication réelle pas encore branchée pour ce canal",

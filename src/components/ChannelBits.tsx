@@ -133,8 +133,14 @@ export function PublicationCell({
         <span className="text-[11px] text-encre-douce">
           {dateCourte(pub.updatedAt)}
           {pub.note && <span className="block">{pub.note}</span>}
+          {pub.url && (
+            <a href={pub.url} target="_blank" rel="noreferrer" className="block font-semibold underline decoration-2 underline-offset-2 hover:text-corail">
+              Voir la fiche
+            </a>
+          )}
         </span>
       )}
+      {status === "en_cours" && pub?.note && <span className="max-w-40 text-[11px] text-encre-douce">{pub.note}</span>}
       {status === "erreur" && pub?.error && <span className="max-w-40 text-[11px] text-corail">{pub.error}</span>}
 
       {(status === "a_faire" || status === "erreur") &&
