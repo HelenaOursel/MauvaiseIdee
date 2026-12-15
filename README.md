@@ -16,6 +16,8 @@ Les clés restent côté serveur, dans `.env.local` (jamais commité, jamais env
 RECRAFT_API_TOKEN=...
 PRINTIFY_API_TOKEN=...
 SERPAPI_API_KEY=...   # veille Google Trends (serpapi.com, 250 recherches gratuites par mois)
+PINTEREST_ACCESS_TOKEN=...   # épingles par l'API (developers.pinterest.com → ton application → Generate token)
+PINTEREST_SANDBOX=1          # accès d'essai : épingles dans l'environnement de test, visibles par toi seule
 ```
 
 Les images Recraft sont téléchargées dans `data/images/` (ignoré par git), car les liens Recraft expirent au bout de 24 h.
@@ -63,14 +65,29 @@ Logique dans `src/lib/dedup.ts`.
 
 ## Canaux
 
+Le principe : tu ne gères que le design ; la fabrication, la vente, le paiement et le service client sont faits par les plateformes.
+Canaux activés par défaut : **Spreadshirt** (fabrication et vente), **Adobe Stock** (licences d'images), **Pinterest** et **Instagram** (promotion).
+Printify, Etsy, Amazon Merch, Redbubble et TikTok restent disponibles (« Ajouter un canal ») avec leurs réglages.
+
 Chaque canal a sa page, dont la configuration dépend de son type :
 
-| Type | Canaux | Configuration |
-|---|---|---|
-| Fabricant | Printify | Boutique reliée, options de publication, supports d'impression (catalogue Printify, fournisseur, couleurs, tailles, prix) |
-| Boutique | Etsy | Supports mis en vente, modèle de fiche (titre, description, 13 mots-clés, section) |
-| Marketplace qui fabrique | Amazon Merch, Spreadshirt, Redbubble | Catalogue propre (produits, prix, redevance), modèle de fiche ; envoi manuel faute d'API publique de dépôt |
-| Réseau social | Pinterest, Instagram, TikTok | Supports mis en avant, modèle de légende, hashtags, format, rythme de publication |
+| Type | Canaux | Configuration | Envoi en mode réel |
+|---|---|---|---|
+| Marketplace qui fabrique | Spreadshirt, Amazon Merch, Redbubble | Produits, prix et redevance, modèle de fiche | Assisté : PNG 4500 × 5400 px + textes |
+| Banque d'images | Adobe Stock | Catégorie, modèle de titre et mots-clés (70 caractères, 49 mots-clés) | Assisté : JPEG 4000 px (ou SVG d'origine) + CSV |
+| Réseau social | Pinterest | Tableau, lien, légende, hashtags | API Pinterest (sinon assisté) |
+| Réseau social | Instagram | Légende, hashtags, rythme | Assisté : image 1080 × 1350 + légende |
+| Fabricant | Printify | Boutique, options, supports d'impression | API Printify |
+| Boutique | Etsy | Supports, modèle de fiche | Via Printify |
+
+### Envoi assisté
+
+Spreadshirt, Redbubble, Amazon Merch, Adobe Stock et Instagram n'ont pas d'API publique pour déposer des designs.
+En mode réel, « Publier » prépare le fichier au bon format et ses textes dans `data/dossiers/<canal>/` (non versionné) ; la publication passe à « À déposer » avec quatre actions : télécharger le fichier, copier les textes, ouvrir le site, « Marquer publié » (en collant le lien de la fiche).
+Pour Adobe Stock, un CSV (Filename, Title, Keywords, Category, Releases) remplit titres et mots-clés dans le portail contributeur ; la case « Créé à l'aide d'outils d'IA générative » reste à cocher à la soumission.
+Le lien d'une fiche Spreadshirt collé ici sert de lien aux épingles Pinterest du design.
+
+Pas d'automatisation par script : Redbubble bloque les navigateurs pilotés (Cloudflare) ; pour Spreadshirt, à envisager seulement si leur support confirme que c'est accepté. Shutterstock est exclu : il refuse les contenus générés par IA.
 
 ### Publication réelle : Printify → Etsy
 

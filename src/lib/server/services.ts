@@ -338,6 +338,47 @@ export const providerVariants = (blueprintId: number, providerId: number) =>
   });
 
 // ---------------------------------------------------------------------------
+// Pinterest (API v5). Jeton d'accès généré dans le portail développeur Pinterest.
+// En accès d'essai, les épingles ne sont visibles que par toi : PINTEREST_SANDBOX=1 pour l'environnement de test.
+
+export const pinterestSandbox = () => process.env.PINTEREST_SANDBOX === "1";
+
+async function pinterest<T>(endpoint: string, init?: RequestInit): Promise<T> {
+  const token = process.env.PINTEREST_ACCESS_TOKEN;
+  if (!token) throw new ApiError("PINTEREST_ACCESS_TOKEN absent de .env.local", 503);
+  const base = pinterestSandbox() ? "https://api-sandbox.pinterest.com/v5" : "https://api.pinterest.com/v5";
+  const res = await fetch(`${base}${endpoint}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "User-Agent": USER_AGENT, ...init?.headers },
+    cache: "no-store",
+  });
+  if (!res.ok) throw await readError(res, "Pinterest");
+  const text = await res.text();
+  return (text ? JSON.parse(text) : {}) as T;
+}
+
+export const pinterestAccount = () => pinterest<{ username?: string; account_type?: string }>("/user_account");
+
+export async function pinterestBoards(): Promise<{ id: string; name: string }[]> {
+  const r = await pinterest<{ items?: { id: string; name: string }[] }>("/boards?page_size=100");
+  return (r.items ?? []).map((b) => ({ id: b.id, name: b.name }));
+}
+
+export function pinterestCreatePin(p: { boardId: string; title: string; description: string; link?: string; altText?: string; image: string; mime: string }) {
+  return pinterest<{ id: string }>("/pins", {
+    method: "POST",
+    body: JSON.stringify({
+      board_id: p.boardId,
+      title: p.title.slice(0, 100),
+      description: p.description.slice(0, 500),
+      ...(p.link ? { link: p.link } : {}),
+      ...(p.altText ? { alt_text: p.altText.slice(0, 500) } : {}),
+      media_source: { source_type: "image_base64", content_type: p.mime, data: p.image },
+    }),
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Google Trends via SerpApi (https://serpapi.com/google-trends-api).
 // Seules les recherches réussies sont décomptées du quota mensuel.
 

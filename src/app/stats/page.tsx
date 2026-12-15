@@ -102,7 +102,7 @@ export default function StatsPage() {
 
   return (
     <>
-      <PageHeader title="Statistiques" subtitle="Ventes Etsy, marges et trafic des canaux.">
+      <PageHeader title="Statistiques" subtitle="Ventes, marges et trafic des canaux.">
         {settings.demoMode && (
           <span className="rounded-full border-2 border-dashed border-charbon/40 px-3 py-1 text-xs font-semibold text-encre-douce">
             Données simulées
@@ -147,7 +147,7 @@ export default function StatsPage() {
         </div>
         {!orders.length ? (
           <p className="grid h-48 place-items-center rounded-xl border-2 border-dashed border-charbon/20 text-sm text-encre-douce">
-            Aucune vente pour l&apos;instant. Les commandes Etsy apparaîtront ici une fois la boutique branchée.
+            Aucune vente pour l&apos;instant. Les ventes apparaîtront ici une fois les canaux de vente branchés.
           </p>
         ) : asTable ? (
           <div className="max-h-80 overflow-y-auto">

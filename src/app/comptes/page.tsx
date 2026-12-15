@@ -53,7 +53,7 @@ export default function ComptesPage() {
           </p>
         </Card>
         <div className="rounded-2xl border-2 border-dashed border-charbon/30 px-5 py-4 text-sm leading-relaxed text-encre-douce">
-          <strong className="text-charbon">Sécurité.</strong> Les comptes « En direct » (Recraft, Printify) utilisent des
+          <strong className="text-charbon">Sécurité.</strong> Les comptes « En direct » (Recraft, Pinterest, Google Trends) utilisent des
           clés gardées côté serveur dans <code>.env.local</code>, jamais envoyées au navigateur. Pour les autres, encore
           simulés, une clé saisie n&apos;est ni envoyée ni enregistrée : seuls ses premiers et derniers caractères
           sont conservés pour l&apos;affichage.

@@ -19,7 +19,7 @@ export default function CanauxPage() {
 
   // Ancien lien /canaux#supports : les supports sont désormais dans la page Printify.
   useEffect(() => {
-    if (window.location.hash === "#supports") window.location.replace("/canaux/printify#supports");
+    // (les supports Printify ont été retirés)
   }, []);
 
   const channels = enabledChannels(channelConfigs);

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { Button, Card, dateCourte } from "@/components/ui";
+import { UPLOAD_PAGE } from "@/lib/channels";
 import type { IconName } from "@/lib/icons";
 import { useStore } from "@/lib/store";
 import type { Account, ChannelId, ChannelInfo, Design, Publication } from "@/lib/types";
@@ -103,9 +104,45 @@ export const STATUS: Record<Publication["status"], { label: string; icon: IconNa
   non_prevu: { label: "Non prévu", icon: "minus", cls: "border-charbon/20 text-encre-douce" },
   a_faire: { label: "À publier", icon: "circle", cls: "border-charbon/40 [&_svg]:scale-50" },
   en_cours: { label: "En cours…", icon: "spinner", cls: "border-charbon bg-jaune/60" },
+  a_deposer: { label: "À déposer", icon: "upload", cls: "border-charbon bg-jaune/30" },
   publie: { label: "Publié", icon: "check", cls: "border-charbon bg-sauge/40" },
   erreur: { label: "Erreur", icon: "exclamation", cls: "border-charbon bg-corail/50" },
 };
+
+/** Envoi assisté : fichier à télécharger, textes à copier, site à ouvrir, puis « Marquer publié ». */
+function DossierActions({ channel, pub, onDone }: { channel: ChannelId; pub: Publication; onDone: (url?: string) => void }) {
+  const dossier = pub.dossier!;
+  const link = "inline-flex items-center gap-1 text-xs font-semibold underline decoration-2 underline-offset-2 hover:text-corail";
+  const copy = async () => {
+    const text = [dossier.title, dossier.description, dossier.tags.length ? dossier.tags.join(", ") : ""].filter(Boolean).join("\n\n");
+    await navigator.clipboard.writeText(text);
+  };
+  return (
+    <div className="flex flex-col items-start gap-0.5">
+      {pub.note && <span className="max-w-44 text-[11px] text-encre-douce">{pub.note}</span>}
+      <a href={`/api/dossiers/${dossier.file}`} download className={link}>
+        <Icon name="download" className="text-[10px]" /> Fichier
+      </a>
+      <button onClick={copy} className={link} title="Titre, description et mots-clés">
+        <Icon name="copy" className="text-[10px]" /> Copier les textes
+      </button>
+      {UPLOAD_PAGE[channel] && (
+        <a href={UPLOAD_PAGE[channel]} target="_blank" rel="noreferrer" className={link}>
+          <Icon name="external" className="text-[10px]" /> Ouvrir le site
+        </a>
+      )}
+      <button
+        onClick={() => {
+          const url = prompt("C'est déposé ? Colle le lien de la fiche (facultatif) :", "");
+          if (url !== null) onDone(url);
+        }}
+        className="mt-0.5 rounded-md border-2 border-charbon bg-sauge/40 px-1.5 text-xs font-semibold hover:bg-sauge/70"
+      >
+        Marquer publié
+      </button>
+    </div>
+  );
+}
 
 export function PublicationCell({
   design: d,
@@ -118,7 +155,7 @@ export function PublicationCell({
   pub?: Publication;
   blocked: boolean;
 }) {
-  const { publish, plan } = useStore();
+  const { publish, plan, markPublished } = useStore();
   const status = pub?.status ?? "non_prevu";
   const s = STATUS[status];
 
@@ -141,6 +178,7 @@ export function PublicationCell({
         </span>
       )}
       {status === "en_cours" && pub?.note && <span className="max-w-40 text-[11px] text-encre-douce">{pub.note}</span>}
+      {status === "a_deposer" && pub?.dossier && <DossierActions channel={channel} pub={pub} onDone={(url) => markPublished(d.id, channel, url)} />}
       {status === "erreur" && pub?.error && <span className="max-w-40 text-[11px] text-corail">{pub.error}</span>}
 
       {(status === "a_faire" || status === "erreur") &&

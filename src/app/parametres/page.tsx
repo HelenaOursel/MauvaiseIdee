@@ -85,7 +85,7 @@ export default function ParametresPage() {
   const setDefaults = (patch: Partial<Settings["defaults"]>) => updateSettings({ defaults: { ...settings.defaults, ...patch } });
 
   const recraft = accounts.find((a) => a.id === "recraft");
-  const printify = accounts.find((a) => a.id === "printify");
+  const pinterest = accounts.find((a) => a.id === "pinterest");
   const recraftReal = !!recraft?.live && recraft.status === "connecte";
   const pending = designs.filter((d) => d.status === "a_valider").length;
   const rejected = designs.filter((d) => d.status === "rejete").length;
@@ -226,16 +226,9 @@ export default function ParametresPage() {
                 />
                 <Reality label="Slogans (IA texte)" real={false} detail="aucune IA texte branchée : propositions d'exemple." />
                 <Reality label="Typographie" real detail="composée par l'application, sans coût." />
-                <Reality
-                  label="Publication Printify"
-                  real={false}
-                  detail={
-                    printify?.live
-                      ? "clé valide ; création des produits à brancher (support, fournisseur et prix à choisir)."
-                      : "clé absente : voir Comptes."
-                  }
-                />
-                <Reality label="Etsy, Pinterest, Instagram, TikTok" real={false} detail="pas encore branchés." />
+                <Reality label="Spreadshirt, Adobe Stock" real={false} detail="dépôt par script en cours de construction ; en attendant, fichier et textes préparés." />
+                <Reality label="Pinterest" real={!!pinterest?.live} detail={pinterest?.live ? "jeton valide : épingles par l'API." : "jeton absent : fichier et textes préparés."} />
+                <Reality label="Instagram" real={false} detail="image et légende préparées, à poster toi-même." />
               </ul>
             </div>
 
@@ -312,7 +305,7 @@ export default function ParametresPage() {
                 />
               </Row>
 
-              <Row label="Publier automatiquement sur" hint="Juste après la validation automatique. Etsy attend le produit Printify.">
+              <Row label="Publier automatiquement sur" hint="Juste après la validation automatique.">
                 {enabledChannels(store.channelConfigs).filter((c) => c.id !== "tiktok").map(({ id: c }) => (
                   <Check
                     key={c}

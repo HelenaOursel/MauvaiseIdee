@@ -19,7 +19,16 @@ export type CheckId =
   | "protege"
   | "charte";
 
-export type ChannelId = "printify" | "etsy" | "amazon" | "spreadshirt" | "redbubble" | "pinterest" | "instagram" | "tiktok";
+export type ChannelId =
+  | "printify"
+  | "etsy"
+  | "amazon"
+  | "spreadshirt"
+  | "redbubble"
+  | "adobestock"
+  | "pinterest"
+  | "instagram"
+  | "tiktok";
 
 /**
  * Type de canal, qui détermine sa configuration :
@@ -28,8 +37,9 @@ export type ChannelId = "printify" | "etsy" | "amazon" | "spreadshirt" | "redbub
  * - marketplace : fabrique et vend avec son propre catalogue (Amazon Merch, Spreadshirt, Redbubble) ;
  * - social : fait la promotion (Pinterest, Instagram, TikTok).
  */
-export type ChannelKind = "fabricant" | "boutique" | "marketplace" | "social";
-export type PublicationStatus = "non_prevu" | "a_faire" | "en_cours" | "publie" | "erreur";
+export type ChannelKind = "fabricant" | "boutique" | "marketplace" | "stock" | "social";
+/** a_deposer : dossier prêt (fichier + textes), à téléverser soi-même sur le site. */
+export type PublicationStatus = "non_prevu" | "a_faire" | "en_cours" | "a_deposer" | "publie" | "erreur";
 export type ProductType = string; // nom du support (« T-shirt », « Mug »…)
 export type ImageFormat = "vector" | "raster";
 
@@ -98,8 +108,10 @@ export interface Publication {
   printifyIds?: Record<string, string>;
   /** Boutique Printify où ces produits ont été créés. */
   printifyShopId?: number;
-  /** Lien vers la fiche en ligne (Etsy…), quand le canal l'a renvoyé. */
+  /** Lien vers la fiche en ligne (Etsy, Spreadshirt…), renvoyé par le canal ou collé à la main. */
   url?: string;
+  /** Envoi assisté : fichier préparé dans data/dossiers et textes à copier. */
+  dossier?: { file: string; title: string; description?: string; tags: string[] };
 }
 
 export interface Order {
@@ -152,6 +164,8 @@ export interface SocialTemplate {
   caption: string;
   hashtags: string[];
   board?: string; // Pinterest : tableau
+  boardId?: string; // Pinterest : identifiant du tableau (API)
+  link?: string; // lien de la publication si le design n'a pas encore de fiche en ligne (boutique Spreadshirt…)
   format: "2:3" | "4:5" | "1:1" | "9:16";
   perWeek: number;
   time: string; // heure de publication, « 18:30 »
@@ -165,6 +179,7 @@ export interface ChannelConfig {
   marketplaceVisible?: boolean; // Spreadshirt : aussi sur la marketplace, pas seulement dans ta boutique
   post?: SocialTemplate; // social
   printify?: { publishToStore: boolean; hideUntilReady: boolean }; // fabricant
+  stock?: { category: number; aiGenerated: boolean }; // banque d'images (Adobe Stock)
 }
 
 export type ServiceId =
@@ -200,6 +215,8 @@ export interface Account {
   balance?: number; // Recraft : unités API restantes (1 000 = 1 $)
   shops?: { id: number; title: string; sales_channel: string }[]; // Printify
   selectedShopId?: number; // Printify : boutique utilisée pour créer les produits
+  boards?: { id: string; name: string }[]; // Pinterest : tableaux du compte
+  sandbox?: boolean; // Pinterest : accès d'essai (épingles visibles par toi seule)
 }
 
 // ---- Bibliothèque de styles prédéfinis ----
@@ -349,6 +366,8 @@ export interface State {
   products: ProductConfig[];
   trends: TrendSettings;
   channelConfigs: Record<ChannelId, ChannelConfig>;
+  /** Version de l'organisation des canaux appliquée (voir CHANNEL_SETUP). */
+  channelSetup?: number;
   /** Supports envoyés sur chaque canal (ids de ProductConfig). */
   channelProducts: Partial<Record<ChannelId, string[]>>;
   /** Mode auquel appartiennent les données ci-dessous. */

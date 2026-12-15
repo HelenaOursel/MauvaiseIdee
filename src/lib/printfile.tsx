@@ -8,6 +8,8 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { Composition } from "@/components/DesignArt";
+import { previewBackground } from "@/components/TypoArt";
+import { BRAND } from "./data";
 import type { Design, IllustrationStyle, TypoStyle } from "./types";
 
 export const PRINT_SIZE = 4000;
@@ -100,7 +102,12 @@ export async function buildPrintFile(
   size = PRINT_SIZE,
   /** Toile rectangulaire : le visuel carré y est posé en haut, centré, avec une petite marge. */
   canvasSize?: { width: number; height: number },
-): Promise<PrintFile> {
+  /**
+   * Fond et format. Sans fond : PNG transparent (impression). « auto » : fond clair, ou foncé si le style
+   * typographique est prévu pour un fond foncé (JPEG pour les banques d'images et les réseaux sociaux).
+   */
+  output: { background?: string | "auto"; light?: string; format?: "png" | "jpeg"; centered?: boolean } = {},
+): Promise<PrintFile & { mime: string; background?: string }> {
   if (canvasSize) size = Math.round(Math.min(canvasSize.width, canvasSize.height) * 0.94);
   const imageSrc = design.imageFile ? `/api/images/${design.imageFile}` : undefined;
   const html = renderToStaticMarkup(
@@ -141,16 +148,29 @@ export async function buildPrintFile(
     canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas indisponible");
+    const background =
+      output.background === "auto"
+        ? design.kind !== "illustration" && previewBackground(typo).dark
+          ? BRAND.charbon
+          : (output.light ?? "#ffffff")
+        : output.background;
+    if (background) {
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, width, height);
+    }
     const x = (width - size) / 2;
-    const y = height > width ? Math.round(height * 0.03) : (height - size) / 2;
+    const y = height > width && !output.centered ? Math.round(height * 0.03) : (height - size) / 2;
     ctx.drawImage(img, x, y, size, size);
-    const base64 = canvas.toDataURL("image/png").split(",")[1];
+    const mime = output.format === "jpeg" ? "image/jpeg" : "image/png";
+    const base64 = canvas.toDataURL(mime, 0.92).split(",")[1];
     const raster = design.imageFile && !design.imageFile.endsWith(".svg");
     return {
       base64,
       size,
       width,
       height,
+      mime,
+      background,
       warning: raster ? "Dessin PNG agrandi pour l'impression : il peut manquer de netteté (le SVG reste net)." : undefined,
     };
   } finally {

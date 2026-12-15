@@ -5,7 +5,7 @@
 // pour pouvoir remplacer la simulation sans toucher aux pages.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ACCENTS, CONCEPT_POOL, collectionName } from "./data";
+import { ACCENTS, BRAND, CONCEPT_POOL, collectionName } from "./data";
 import { animalIcon } from "./icons";
 import {
   dedupConfig,
@@ -33,7 +33,10 @@ import { allChecks, buildAccounts, buildSeed } from "./seed";
 import { DEFAULT_CHANNEL_PRODUCTS, DEFAULT_PRODUCTS, productMissing } from "./products";
 import { DEFAULT_TRENDS, mockReport } from "./trends";
 import {
+  CHANNEL_SETUP,
   DEFAULT_CHANNEL_CONFIGS,
+  RETIRED_CHANNELS,
+  applyChannelSetup,
   channelInfo,
   dependsOnPrintify,
   enabledChannels,
@@ -95,6 +98,8 @@ interface Actions {
   publish: (designId: string, channel: ChannelId) => void;
   publishAll: (channel: ChannelId) => void;
   plan: (designId: string, channel: ChannelId) => void;
+  /** Envoi assisté : le dossier a été déposé à la main sur le site ; lien de la fiche facultatif. */
+  markPublished: (designId: string, channel: ChannelId, url?: string) => void;
   testAccount: (id: ServiceId) => void;
   connectAccount: (id: ServiceId, secret?: string) => void;
   disconnectAccount: (id: ServiceId) => void;
@@ -219,6 +224,7 @@ const SERVER_KEYS: Partial<Record<ServiceId, string>> = {
   recraft: "RECRAFT_API_TOKEN",
   printify: "PRINTIFY_API_TOKEN",
   tendances: "SERPAPI_API_KEY",
+  pinterest: "PINTEREST_ACCESS_TOKEN",
 };
 
 function realView(a: Account): Account {
@@ -383,7 +389,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ? [...seeded.accounts, ...buildAccounts().filter((a) => !seeded.accounts.some((x) => x.id === a.id))]
         : buildAccounts(),
       trends: { ...DEFAULT_TRENDS, ...seeded.trends },
-      channelConfigs: mergeChannelConfigs(seeded.channelConfigs),
+      channelConfigs:
+        (seeded.channelSetup ?? 0) < CHANNEL_SETUP
+          ? applyChannelSetup(mergeChannelConfigs(seeded.channelConfigs))
+          : mergeChannelConfigs(seeded.channelConfigs),
+      channelSetup: CHANNEL_SETUP,
       textStyles: seeded.textStyles ?? DEFAULT_TEXT_STYLES,
       illustrationStyles: migrateIllustrationStyles(seeded.illustrationStyles),
       typoStyles: seeded.typoStyles ?? DEFAULT_TYPO_STYLES,
@@ -591,6 +601,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         lastCheck: st.checkedAt,
         lastCheckOk: g.ok,
         note: g.ok ? undefined : `Clé refusée : ${g.error}`,
+      });
+    }
+    const pin = st.pinterest;
+    if (pin?.configured) {
+      patchAccount("pinterest", {
+        live: true,
+        status: pin.ok ? "connecte" : "expire",
+        secretHint: pin.secretHint,
+        accountLabel: pin.username ? `@${pin.username}` : undefined,
+        boards: pin.boards,
+        sandbox: pin.sandbox,
+        lastCheck: st.checkedAt,
+        lastCheckOk: pin.ok,
+        note: !pin.ok
+          ? `Jeton refusé : ${pin.error}`
+          : pin.sandbox
+            ? "Environnement de test : les épingles ne sont visibles que par toi. Demande l'accès standard à Pinterest pour publier en public."
+            : undefined,
       });
     }
     const p = st.printify;
@@ -906,6 +934,126 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const BRAND_CREME = BRAND.creme;
+    /** Fichier de publication selon le canal : impression (PNG transparent) ou visuel sur fond (JPEG). */
+    const buildFileFor = async (design: Design, channel: ChannelId) => {
+      const s = stateRef.current!;
+      const { buildPrintFile, MARKETPLACE_CANVAS, PRINT_SIZE } = await import("./printfile");
+      const typo = s.typoStyles.find((t) => t.id === design.typoStyleId) ?? s.typoStyles[0];
+      const illus = s.illustrationStyles.find((x) => x.id === design.illustrationStyleId);
+      if (channel === "adobestock") return buildPrintFile(design, typo, illus, PRINT_SIZE, undefined, { background: "auto", format: "jpeg" });
+      if (channel === "instagram")
+        return buildPrintFile(design, typo, illus, PRINT_SIZE, { width: 1080, height: 1350 }, { background: "auto", light: BRAND_CREME, format: "jpeg", centered: true });
+      if (channel === "pinterest")
+        return buildPrintFile(design, typo, illus, PRINT_SIZE, { width: 1000, height: 1500 }, { background: "auto", light: BRAND_CREME, format: "jpeg", centered: true });
+      return buildPrintFile(design, typo, illus, PRINT_SIZE, MARKETPLACE_CANVAS);
+    };
+
+    /** Titre, description et mots-clés du canal, remplis pour ce design. */
+    const textsFor = (design: Design, channel: ChannelId) => {
+      const s = stateRef.current!;
+      const info = channelInfo(channel);
+      const cfg = s.channelConfigs[channel];
+      const support = supportNamesFor(channel, s, design.kind)[0] ?? "T-shirt";
+      const fill = (t: string) => fillTemplate(t, design, { support, collection: collectionName(design.collectionId) });
+      if (info.kind === "social") {
+        const post = cfg.post ?? DEFAULT_CHANNEL_CONFIGS[channel].post!;
+        const caption = fill(post.caption);
+        return {
+          title: fill("{titre}").slice(0, info.limits?.title ?? 100),
+          description: `${caption}\n\n${post.hashtags.map((h) => `#${h}`).join(" ")}`.trim(),
+          tags: post.hashtags,
+        };
+      }
+      const l = cfg.listing ?? DEFAULT_CHANNEL_CONFIGS[channel].listing!;
+      const extra = [l.brand ? `Marque : ${l.brand}` : "", ...(l.bullets ?? []).map((b) => `• ${fill(b)}`)].filter(Boolean).join("\n");
+      return {
+        title: fill(l.title).slice(0, info.limits?.title ?? 200),
+        description: [fill(l.description), extra].filter(Boolean).join("\n\n"),
+        tags: l.tags
+          .map(fill)
+          .map((t) => t.trim())
+          .filter((t) => t && (!info.limits?.tagLength || t.length <= info.limits.tagLength))
+          .slice(0, info.limits?.tags ?? 50),
+        category: cfg.stock?.category,
+        aiGenerated: cfg.stock?.aiGenerated,
+      };
+    };
+
+    /** Mode réel, canal sans API de dépôt : fichier + textes rangés dans data/dossiers, à déposer soi-même. */
+    const createDossier = async (designId: string, channel: ChannelId) => {
+      const s = stateRef.current;
+      const fail = (error: string) => setPublication(designId, channel, { status: "erreur", error, note: undefined, updatedAt: nowIso() });
+      const design = s?.designs.find((d) => d.id === designId);
+      if (!s || !design) return fail("Design introuvable");
+      setPublication(designId, channel, { status: "en_cours", note: "Préparation du fichier…", updatedAt: nowIso() });
+      try {
+        const meta = textsFor(design, channel);
+        let body: Record<string, unknown>;
+        let warning: string | undefined;
+        if (channel === "adobestock" && design.kind === "illustration" && design.imageFile?.endsWith(".svg")) {
+          body = { copyImage: design.imageFile }; // le vectoriel d'origine, accepté tel quel par Adobe Stock
+        } else {
+          const file = await buildFileFor(design, channel);
+          body = { image: file.base64, ext: file.mime === "image/jpeg" ? "jpg" : "png" };
+          warning = file.warning;
+        }
+        const res = await fetch("/api/dossiers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channel, designId, meta, ...body }),
+        });
+        const data = (await res.json()) as { error?: string; dossier?: { file: string } };
+        if (!res.ok || !data.dossier) return fail(data.error ?? `Erreur (${res.status})`);
+        setPublication(designId, channel, {
+          status: "a_deposer",
+          error: undefined,
+          note: warning,
+          dossier: { file: `${channel}/${data.dossier.file}`, title: meta.title, description: meta.description, tags: meta.tags },
+          updatedAt: nowIso(),
+        });
+      } catch (e) {
+        fail(`Fichier : ${errorText(e)}`);
+      }
+    };
+
+    /** Mode réel : épingle Pinterest par l'API (sinon, dossier à déposer). */
+    const pinOnPinterest = async (designId: string) => {
+      const s = stateRef.current;
+      const fail = (error: string) => setPublication(designId, "pinterest", { status: "erreur", error, note: undefined, updatedAt: nowIso() });
+      const design = s?.designs.find((d) => d.id === designId);
+      if (!s || !design) return fail("Design introuvable");
+      const acc = s.accounts.find((a) => a.id === "pinterest");
+      if (!acc?.live) return createDossier(designId, "pinterest");
+      if (acc.status !== "connecte") return fail("Jeton Pinterest refusé : voir Comptes");
+      const post = s.channelConfigs.pinterest?.post;
+      const boardId = post?.boardId ?? acc.boards?.find((b) => b.name === post?.board)?.id;
+      if (!boardId) return fail("Choisis un tableau Pinterest dans Canaux → Pinterest");
+      // L'épingle renvoie vers la fiche Spreadshirt du design si son lien est connu, sinon vers le lien par défaut.
+      const link = s.publications.find((p) => p.designId === designId && p.channel === "spreadshirt" && p.url)?.url ?? post?.link;
+      setPublication(designId, "pinterest", { status: "en_cours", note: "Préparation de l'épingle…", updatedAt: nowIso() });
+      try {
+        const file = await buildFileFor(design, "pinterest");
+        const t = textsFor(design, "pinterest");
+        const res = await fetch("/api/pinterest/pins", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ boardId, title: t.title, description: t.description, link, altText: design.slogan, image: file.base64, mime: file.mime }),
+        });
+        const data = (await res.json()) as { error?: string; id?: string; url?: string; sandbox?: boolean };
+        if (!res.ok || !data.id) return fail(data.error ?? `Erreur Pinterest (${res.status})`);
+        setPublication(designId, "pinterest", {
+          status: "publie",
+          error: undefined,
+          url: data.url,
+          note: data.sandbox ? "Épingle de test, visible par toi seule" : link ? "Épingle publiée, avec lien" : "Épingle publiée, sans lien",
+          updatedAt: nowIso(),
+        });
+      } catch (e) {
+        fail(errorText(e));
+      }
+    };
+
     const publish = (designId: string, channel: ChannelId) => {
       setPublication(designId, channel, { status: "en_cours", error: undefined, note: undefined, updatedAt: nowIso() });
       const account = state?.accounts.find((a) => a.id === channel);
@@ -929,6 +1077,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         if (!demo && channel === "etsy") {
           void sendToEtsy(designId);
+          return;
+        }
+        if (!demo && channel === "pinterest") {
+          void pinOnPinterest(designId);
+          return;
+        }
+        if (!demo && manual) {
+          void createDossier(designId, channel);
           return;
         }
         if (!demo) {
@@ -962,6 +1118,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           amazon: "Fichier refusé : 4500 × 5400 px attendus",
           spreadshirt: "Design en cours de vérification par Spreadshirt",
           redbubble: "Mots-clés refusés : trop génériques",
+          adobestock: "Image refusée : qualité insuffisante",
         };
         setPublication(
           designId,
@@ -1124,6 +1281,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
 
       plan: (designId, channel) => setPublication(designId, channel, { status: "a_faire", updatedAt: nowIso() }),
+
+      markPublished: (designId, channel, url) =>
+        setPublication(designId, channel, {
+          status: "publie",
+          error: undefined,
+          url: url?.trim() || undefined,
+          note: "Déposé à la main",
+          updatedAt: nowIso(),
+        }),
 
       testAccount: (id) => {
         const a = state?.accounts.find((x) => x.id === id);
@@ -1306,7 +1472,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }
 
   // Comptes des canaux désactivés masqués ; en mode réel, les comptes simulés apparaissent non branchés.
-  const visible = state.accounts.filter((a) => !(a.id in state.channelConfigs) || state.channelConfigs[a.id as ChannelId].enabled);
+  const visible = state.accounts.filter(
+    (a) => !RETIRED_CHANNELS.includes(a.id as ChannelId) && (!(a.id in state.channelConfigs) || state.channelConfigs[a.id as ChannelId].enabled),
+  );
   const accounts = state.settings.demoMode ? visible : visible.map(realView);
   const trendsInfo: TrendsInfo = {
     trendReport: state.settings.demoMode ? demoTrendReport : (serverTrends?.report ?? null),
