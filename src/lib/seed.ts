@@ -1,4 +1,5 @@
-import { ACCENTS, PRODUCTS, emojiFor, etsyFees } from "./data";
+import { ACCENTS, PRODUCTS, etsyFees } from "./data";
+import { animalIcon } from "./icons";
 import { randomHash } from "./dedup";
 import type { Account, CheckId, DailyClicks, Design, Order, ProductType, Publication, State } from "./types";
 
@@ -164,7 +165,7 @@ export function buildSeed(): State {
     batchId: "LOT-001",
     character: p.character,
     slogan: p.slogan,
-    emoji: emojiFor(p.character),
+    icon: animalIcon(p.character),
     accent: ACCENTS[i % ACCENTS.length],
     status: "valide",
     version: 1,
@@ -182,7 +183,7 @@ export function buildSeed(): State {
       batchId: "LOT-002",
       character: "Escargot sportif",
       slogan: "Je suis dans les temps.",
-      emoji: emojiFor("Escargot"),
+      icon: animalIcon("Escargot"),
       accent: ACCENTS[0],
       status: "a_valider",
       version: 1,
@@ -198,7 +199,7 @@ export function buildSeed(): State {
       batchId: "LOT-002",
       character: "Canard boudeur",
       slogan: "Ça ne casse pas trois pattes à un canard",
-      emoji: emojiFor("Canard"),
+      icon: animalIcon("Canard"),
       accent: ACCENTS[1],
       status: "a_valider",
       version: 1,
@@ -214,7 +215,7 @@ export function buildSeed(): State {
       batchId: "LOT-002",
       character: "Lama blasé",
       slogan: "J'ai connu mieux.",
-      emoji: emojiFor("Lama"),
+      icon: animalIcon("Lama"),
       accent: ACCENTS[2],
       status: "rejete",
       version: 1,

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { DesignArt } from "@/components/DesignArt";
+import { Icon } from "@/components/Icon";
 import { Button, Card, PageHeader, Tabs, dateCourte } from "@/components/ui";
 import { CHECKS, collectionName } from "@/lib/data";
 import { isQaComplete } from "@/lib/qa";
@@ -127,12 +128,11 @@ function ReviewCard({ design: d }: { design: Design }) {
                 <li key={c.id} className="flex items-start gap-2">
                   {c.auto ? (
                     <span
-                      className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-black ${
+                      className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[9px] ${
                         ok ? "bg-sauge text-white" : "bg-corail text-white"
                       }`}
-                      aria-label={ok ? "Réussi" : "Échec"}
                     >
-                      {ok ? "✓" : "!"}
+                      <Icon name={ok ? "check" : "exclamation"} label={ok ? "Réussi" : "Échec"} />
                     </span>
                   ) : (
                     <input
@@ -170,7 +170,7 @@ function ReviewCard({ design: d }: { design: Design }) {
                 Valider
               </Button>
               <Button onClick={() => regenerate(d.id)} title="Relancer la génération Recraft">
-                ↻ Régénérer
+                <Icon name="rotate-right" /> Régénérer
               </Button>
               <Button variant="danger" onClick={() => setRejecting(true)}>
                 Rejeter
@@ -237,14 +237,16 @@ function ReviewCard({ design: d }: { design: Design }) {
                 Remettre à valider
               </Button>
               <Button size="sm" onClick={() => regenerate(d.id)}>
-                ↻ Régénérer
+                <Icon name="rotate-right" /> Régénérer
               </Button>
             </div>
           )}
 
           {d.status === "valide" && (
             <Link href="/canaux">
-              <Button size="sm">Voir sa diffusion →</Button>
+              <Button size="sm">
+                Voir sa diffusion <Icon name="arrow-right" />
+              </Button>
             </Link>
           )}
         </div>
@@ -259,12 +261,14 @@ function StatusPill({ design: d }: { design: Design }) {
     a_valider: isQaComplete(d)
       ? { label: "Prêt à valider", cls: "bg-sauge" }
       : { label: "Contrôles à revoir", cls: "bg-jaune" },
-    valide: { label: "✓ Validé", cls: "bg-sauge" },
-    rejete: { label: "✕ Rejeté", cls: "bg-corail" },
+    valide: { label: "Validé", cls: "bg-sauge" },
+    rejete: { label: "Rejeté", cls: "bg-corail" },
   } as const;
   const s = map[d.status];
   return (
     <span className={`absolute left-3 top-3 rounded-full border-2 border-charbon px-2.5 py-0.5 text-xs font-bold ${s.cls}`}>
+      {d.status === "valide" && <Icon name="check" className="mr-1" />}
+      {d.status === "rejete" && <Icon name="xmark" className="mr-1" />}
       {s.label}
     </span>
   );

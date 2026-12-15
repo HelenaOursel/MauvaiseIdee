@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { DesignArt } from "@/components/DesignArt";
+import { Icon } from "@/components/Icon";
 import { Button, Card, PageHeader, dateCourte } from "@/components/ui";
 import { COLLECTIONS, RECRAFT_STYLES, collectionName } from "@/lib/data";
 import { describeHit, findConceptDuplicate } from "@/lib/dedup";
@@ -271,7 +272,9 @@ export default function AtelierPage() {
               </div>
               {currentDesigns.some((d) => d.status === "a_valider") && (
                 <Link href="/validation">
-                  <Button variant="primary">Aller à la validation →</Button>
+                  <Button variant="primary">
+                    Aller à la validation <Icon name="arrow-right" />
+                  </Button>
                 </Link>
               )}
             </div>

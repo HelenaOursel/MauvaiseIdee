@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
+import { config } from "@fortawesome/fontawesome-svg-core";
+import "@fortawesome/fontawesome-svg-core/styles.css";
 import { Bricolage_Grotesque, Inter } from "next/font/google";
 import { Sidebar } from "@/components/Sidebar";
 import { StoreProvider } from "@/lib/store";
 import "./globals.css";
+
+config.autoAddCss = false;
 
 const bricolage = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-bricolage", display: "swap" });
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });

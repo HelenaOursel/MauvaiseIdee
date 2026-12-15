@@ -1,5 +1,7 @@
 // Types alignés sur les futures tables PostgreSQL (designs, publications, orders…).
 
+import type { IconName } from "./icons";
+
 export type DesignStatus = "generation" | "a_valider" | "valide" | "rejete";
 export type GenerationStep = "concept" | "image" | "detourage";
 
@@ -31,7 +33,7 @@ export interface Design {
   batchId: string;
   character: string;
   slogan: string;
-  emoji: string;
+  icon: IconName; // aperçu fictif en attendant l'illustration Recraft
   accent: string;
   status: DesignStatus;
   step?: GenerationStep;

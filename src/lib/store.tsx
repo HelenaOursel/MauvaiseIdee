@@ -5,7 +5,8 @@
 // pour pouvoir remplacer la simulation sans toucher aux pages.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ACCENTS, CONCEPT_POOL, emojiFor } from "./data";
+import { ACCENTS, CONCEPT_POOL } from "./data";
+import { animalIcon } from "./icons";
 import {
   IMAGE_MAX_RETRIES,
   describeHit,
@@ -135,7 +136,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // Les sauvegardes antérieures à la page Comptes n'ont pas de comptes : on les ajoute.
     const base: State = { ...seeded, accounts: seeded.accounts ?? buildAccounts() };
     // Ce qui était en cours lors d'un rechargement est terminé immédiatement.
-    const designs = base.designs.map((d) =>
+    const designs = base.designs
+      .map((d) => (d.icon ? d : { ...d, icon: animalIcon(d.character) }))
+      .map((d) =>
       d.status === "generation"
         ? finalize({ ...d, imageHash: d.imageHash ?? randomHash() }, base.designs, base.batches.find((b) => b.id === d.batchId))
         : d,
@@ -295,7 +298,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             batchId,
             character: c.character,
             slogan: c.slogan,
-            emoji: emojiFor(c.character),
+            icon: animalIcon(c.character),
             accent: ACCENTS[num % ACCENTS.length],
             status: "generation",
             step: "concept",

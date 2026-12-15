@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { BarList, ColumnChart, type BarDatum } from "@/components/Charts";
+import { Icon } from "@/components/Icon";
 import { Button, Card, PageHeader, Tabs, euros } from "@/components/ui";
 import { PRODUCTS } from "@/lib/data";
 import { dayKey, daysAgo } from "@/lib/seed";
@@ -122,7 +123,7 @@ export default function StatsPage() {
             <p className="mt-0.5 text-xs text-encre-douce">
               {k.delta && (
                 <span className="font-semibold text-charbon">
-                  {k.delta.startsWith("+") ? "▲" : "▼"} {k.delta}
+                  <Icon name={k.delta.startsWith("+") ? "caret-up" : "caret-down"} /> {k.delta}
                 </span>
               )}
               {k.delta && " vs période précédente"}
@@ -204,9 +205,7 @@ export default function StatsPage() {
             {s.perDesign.map((p) => (
               <tr key={p.design.id} className="border-b border-charbon/10 last:border-0">
                 <td className="px-6 py-2.5">
-                  <span className="mr-2" aria-hidden>
-                    {p.design.emoji}
-                  </span>
+                  <Icon name={p.design.icon} className="mr-2 w-4 text-encre-douce" />
                   <span className="mr-2 text-xs font-bold text-encre-douce">{p.design.id}</span>
                   <span className="font-semibold">{p.design.character}</span>
                 </td>

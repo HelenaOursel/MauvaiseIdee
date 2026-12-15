@@ -1,3 +1,4 @@
+import { ICONS } from "@/lib/icons";
 import type { Design } from "@/lib/types";
 
 const STEP_LABEL = { concept: "Concept & prompt…", image: "Génération Recraft…", detourage: "Détourage…" } as const;
@@ -33,14 +34,18 @@ export function DesignArt({ design, className = "" }: { design: Design; classNam
     );
   }
 
+  const [w, h, , , path] = (ICONS[design.icon] ?? ICONS.paw).icon;
+  const scale = 66 / Math.max(w, h);
+  const d = Array.isArray(path) ? path.join(" ") : path;
+
   return (
     <div className={`damier relative aspect-square ${className}`}>
       <svg viewBox="0 0 200 200" className="block size-full" role="img" aria-label={`Illustration : ${design.character}`}>
         <ellipse cx="100" cy="176" rx="46" ry="7" fill="#202020" opacity="0.12" />
         <circle cx="100" cy="98" r="62" fill={design.accent} stroke="#202020" strokeWidth="5" />
-        <text x="100" y="124" fontSize="74" textAnchor="middle">
-          {design.emoji}
-        </text>
+        <g transform={`translate(${100 - (w * scale) / 2} ${98 - (h * scale) / 2}) scale(${scale})`}>
+          <path d={d} fill="#202020" />
+        </g>
       </svg>
       {design.version > 1 && (
         <span className="absolute right-2 top-2 rounded-md border-2 border-charbon bg-white px-1.5 text-[11px] font-bold">

@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Icon } from "@/components/Icon";
 import { needsAttention } from "@/lib/data";
+import type { IconName } from "@/lib/icons";
 import { useStore } from "@/lib/store";
 
 export function Sidebar() {
@@ -14,12 +16,12 @@ export function Sidebar() {
   const errors = publications.filter((p) => p.status === "erreur").length;
   const accountIssues = accounts.filter(needsAttention).length;
 
-  const nav = [
-    { href: "/atelier", label: "Atelier", icon: "✏️", badge: generating ? `${generating} en cours` : undefined },
-    { href: "/validation", label: "Validation", icon: "✅", badge: toValidate ? String(toValidate) : undefined },
-    { href: "/canaux", label: "Canaux", icon: "📦", badge: errors ? `${errors} erreur${errors > 1 ? "s" : ""}` : undefined, alert: errors > 0 },
-    { href: "/stats", label: "Statistiques", icon: "📈" },
-    { href: "/comptes", label: "Comptes", icon: "🔑", badge: accountIssues ? `${accountIssues} à revoir` : undefined, alert: accountIssues > 0 },
+  const nav: { href: string; label: string; icon: IconName; badge?: string; alert?: boolean }[] = [
+    { href: "/atelier", label: "Atelier", icon: "pen-nib", badge: generating ? `${generating} en cours` : undefined },
+    { href: "/validation", label: "Validation", icon: "circle-check", badge: toValidate ? String(toValidate) : undefined },
+    { href: "/canaux", label: "Canaux", icon: "boxes-stacked", badge: errors ? `${errors} erreur${errors > 1 ? "s" : ""}` : undefined, alert: errors > 0 },
+    { href: "/stats", label: "Statistiques", icon: "chart-line" },
+    { href: "/comptes", label: "Comptes", icon: "key", badge: accountIssues ? `${accountIssues} à revoir` : undefined, alert: accountIssues > 0 },
   ];
 
   return (
@@ -40,7 +42,7 @@ export function Sidebar() {
                 active ? "border-charbon bg-white shadow-dur-sm" : "border-transparent hover:bg-white/60"
               }`}
             >
-              <span aria-hidden>{item.icon}</span>
+              <Icon name={item.icon} className="w-4 text-charbon/70" />
               <span className="flex-1">{item.label}</span>
               {item.badge && (
                 <span

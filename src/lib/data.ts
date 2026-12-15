@@ -87,36 +87,5 @@ export function etsyFees(price: number): number {
 
 export const ACCENTS = ["#F5C451", "#EF725E", "#83A78C"];
 
-const EMOJI: [RegExp, string][] = [
-  [/raton/i, "🦝"],
-  [/chat/i, "🐱"],
-  [/grenouille/i, "🐸"],
-  [/pigeon/i, "🐦"],
-  [/capybara|castor/i, "🦫"],
-  [/poulpe/i, "🐙"],
-  [/escargot/i, "🐌"],
-  [/canard/i, "🦆"],
-  [/lama/i, "🦙"],
-  [/hérisson|herisson/i, "🦔"],
-  [/chien/i, "🐶"],
-  [/hamster/i, "🐹"],
-  [/paresseux/i, "🦥"],
-  [/manchot|pingouin/i, "🐧"],
-  [/mouton/i, "🐑"],
-  [/ours/i, "🐻"],
-  [/flamant/i, "🦩"],
-  [/corbeau/i, "🐦‍⬛"],
-  [/tortue/i, "🐢"],
-  [/hibou|chouette/i, "🦉"],
-  [/panda/i, "🐼"],
-  [/koala/i, "🐨"],
-  [/renard/i, "🦊"],
-  [/lapin/i, "🐰"],
-];
-
-export function emojiFor(character: string): string {
-  return EMOJI.find(([re]) => re.test(character))?.[1] ?? "🐾";
-}
-
 export const collectionName = (id: string) => COLLECTIONS.find((c) => c.id === id)?.name ?? id;
 export const channelName = (id: string) => CHANNELS.find((c) => c.id === id)?.name ?? id;

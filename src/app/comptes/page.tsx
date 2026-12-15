@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import { Icon } from "@/components/Icon";
 import { Button, Card, PageHeader } from "@/components/ui";
+import type { IconName } from "@/lib/icons";
 import { daysUntil, needsAttention } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import type { Account, AccountStatus } from "@/lib/types";
 
-const STATUS: Record<AccountStatus, { label: string; icon: string; cls: string }> = {
-  connecte: { label: "Connecté", icon: "✓", cls: "bg-sauge" },
-  limite: { label: "Accès limité", icon: "◐", cls: "bg-jaune" },
-  expire: { label: "Expiré", icon: "!", cls: "bg-corail" },
-  deconnecte: { label: "Non connecté", icon: "–", cls: "bg-white" },
+const STATUS: Record<AccountStatus, { label: string; icon: IconName; cls: string }> = {
+  connecte: { label: "Connecté", icon: "check", cls: "bg-sauge" },
+  limite: { label: "Accès limité", icon: "circle-half-stroke", cls: "bg-jaune" },
+  expire: { label: "Expiré", icon: "exclamation", cls: "bg-corail" },
+  deconnecte: { label: "Non connecté", icon: "minus", cls: "bg-white" },
 };
 
 const CATEGORIES: Account["category"][] = ["Création", "Production", "Vente", "Social", "Infrastructure"];
@@ -132,7 +134,7 @@ function AccountCard({ account: a }: { account: Account }) {
         <span
           className={`inline-flex shrink-0 items-center gap-1 rounded-full border-2 border-charbon px-2.5 py-0.5 text-xs font-bold ${s.cls}`}
         >
-          <span aria-hidden>{s.icon}</span>
+          <Icon name={s.icon} className="text-[10px]" />
           {s.label}
         </span>
       </div>
@@ -191,7 +193,8 @@ function AccountCard({ account: a }: { account: Account }) {
               ) : a.lastCheck ? (
                 <>
                   <span className={a.lastCheckOk ? "" : "font-semibold text-corail"}>
-                    {a.lastCheckOk ? "✓ Réponse OK" : "✕ Échec"}
+                    <Icon name={a.lastCheckOk ? "check" : "xmark"} className="mr-1" />
+                    {a.lastCheckOk ? "Réponse OK" : "Échec"}
                   </span>
                   <span className="ml-1.5 text-encre-douce">{relative(a.lastCheck)}</span>
                 </>

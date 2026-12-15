@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { Icon } from "@/components/Icon";
 import { Button, Card, PageHeader, Tabs, dateCourte } from "@/components/ui";
+import type { IconName } from "@/lib/icons";
 import { CHANNELS } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import type { Account, ChannelId, ChannelInfo, Design, Publication } from "@/lib/types";
@@ -171,11 +173,10 @@ function Row({
       <td className="px-5 py-3">
         <div className="flex items-center gap-3">
           <span
-            className="grid size-10 shrink-0 place-items-center rounded-lg border-2 border-charbon text-xl"
+            className="grid size-10 shrink-0 place-items-center rounded-lg border-2 border-charbon text-lg"
             style={{ background: d.accent }}
-            aria-hidden
           >
-            {d.emoji}
+            <Icon name={d.icon} />
           </span>
           <div className="min-w-0">
             <p className="text-[11px] font-bold tracking-wide text-encre-douce">{d.id}</p>
@@ -199,13 +200,13 @@ const ACCOUNT_DOT = {
   deconnecte: { label: "Non connecté", cls: "bg-charbon/30" },
 } as const;
 
-const STATUS = {
-  non_prevu: { label: "Non prévu", icon: "–", cls: "border-charbon/20 text-encre-douce" },
-  a_faire: { label: "À publier", icon: "○", cls: "border-charbon/40" },
-  en_cours: { label: "En cours…", icon: "◌", cls: "border-charbon bg-jaune/60 pulse-doux" },
-  publie: { label: "Publié", icon: "✓", cls: "border-charbon bg-sauge/40" },
-  erreur: { label: "Erreur", icon: "!", cls: "border-charbon bg-corail/50" },
-} as const;
+const STATUS: Record<Publication["status"], { label: string; icon: IconName; cls: string }> = {
+  non_prevu: { label: "Non prévu", icon: "minus", cls: "border-charbon/20 text-encre-douce" },
+  a_faire: { label: "À publier", icon: "circle", cls: "border-charbon/40 [&_svg]:scale-50" },
+  en_cours: { label: "En cours…", icon: "spinner", cls: "border-charbon bg-jaune/60" },
+  publie: { label: "Publié", icon: "check", cls: "border-charbon bg-sauge/40" },
+  erreur: { label: "Erreur", icon: "exclamation", cls: "border-charbon bg-corail/50" },
+};
 
 function Cell({
   design: d,
@@ -225,7 +226,7 @@ function Cell({
   return (
     <div className="flex flex-col items-start gap-1">
       <span className={`inline-flex items-center gap-1 rounded-full border-2 px-2 py-0.5 text-xs font-semibold ${s.cls}`}>
-        <span aria-hidden>{s.icon}</span>
+        <Icon name={s.icon} className="text-[10px]" spin={status === "en_cours"} />
         {s.label}
       </span>
 
